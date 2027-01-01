@@ -1,4 +1,4 @@
-# ZenCodeMobile
+# ZCodeMobile
 
 ZenCode 手机远控独立壳工程：Tauri 2 薄壳（Android + iOS），承载上游托管的 `/remote/v4` 手机远控页面，提供扫码 / 粘贴 / deep link 直连、多账号保险箱与「账号 × 电脑」总览。
 
