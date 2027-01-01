@@ -23,6 +23,8 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.ChecksumException
 import com.google.zxing.DecodeHintType
 import com.google.zxing.FormatException
+import com.google.zxing.HybridBinarizer
+import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -111,22 +113,23 @@ class ScannerBridgeActivity : AppCompatActivity() {
 
     private fun decodeFrame(image: ImageProxy): String? {
         val data = yPlane(image)
-        var source = PlanarYUVLuminanceSource(
+        var source: LuminanceSource = PlanarYUVLuminanceSource(
             data, image.width, image.height,
             0, 0, image.width, image.height,
             false,
         )
-        // 按 sensor 旋转方向摆正；仍不中再补一次 90° 旋转（跨 OEM 方向差异兜底）
+        // rotationDegrees = 帧顺时针摆正所需角度；zxing 只提供逆时针 90°（rotateCounterClockwise）
         val rotation = image.imageInfo.rotationDegrees % 360
-        if (rotation == 90 || rotation == 270) {
-            source = source.rotate()
-        }
-        return tryDecode(source) ?: tryDecode(source.rotate())
+        val ccwTurns = ((360 - rotation) % 360) / 90
+        repeat(ccwTurns) { source = source.rotateCounterClockwise() }
+        // 仍不中再补一次 90°（跨 OEM 方向差异兜底）
+        return tryDecode(source) ?: tryDecode(source.rotateCounterClockwise())
     }
 
-    private fun tryDecode(source: PlanarYUVLuminanceSource): String? =
+    private fun tryDecode(source: LuminanceSource): String? =
         try {
-            reader.decodeWithState(BinaryBitmap(source)).text
+            // BinaryBitmap 接收 Binarizer，亮度源经 HybridBinarizer 二值化
+            reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
         } catch (e: NotFoundException) {
             null
         } catch (e: ChecksumException) {

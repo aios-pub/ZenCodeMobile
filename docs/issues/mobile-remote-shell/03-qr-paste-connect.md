@@ -108,3 +108,4 @@
 - **实现要点**：`STRATEGY_KEEP_ONLY_LATEST` 单帧分析；Y 平面按 rowStride/pixelStride 兼容拷贝；按 `rotationDegrees` 摆正 + 90° 兜底重试；`decodeWithState` 后 `reset()`；识别单次闸 + Toast 证据保留；相机启动失败在页面可见（不静默）。
 - **门禁**：本轮无 Rust/TS 改动；Kotlin 由 CI release 构建编译验证（本会话 TCC 无法本地跑 gradle）。
 - **待真机（用户）**：重扫码——预期 Toast「已识别二维码」→「已识别，正在处理…」→ 归属判定/直连。
+- **CI 编译修正（v0.7.4-alpha 首次构建失败，未发版）**：zxing API 记忆偏差三处——插件残留 journeyapps import；`rotate()` 实为 `rotateCounterClockwise()`（按 rotationDegrees 折算逆时针圈数 + 一次兜底）；`BinaryBitmap` 构造参数是 `Binarizer`（经 `HybridBinarizer` 包亮度源）。tag 未产生 release，修正后重打同名 tag。
