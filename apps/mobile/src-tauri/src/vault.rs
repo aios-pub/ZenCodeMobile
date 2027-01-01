@@ -19,7 +19,8 @@ pub const VAULT_FILE: &str = "vault.json";
 #[cfg(mobile)]
 fn secure_read(app: &tauri::AppHandle<tauri::Wry>, path: &std::path::Path) -> Option<String> {
     let state = app.try_state::<tauri_plugin_mobile_secure_store::SecureStore>()?;
-    state.read_file(path, VAULT_FILE).ok()
+    // read_file 返回 Result<Option<String>, String>：ok() 后需 flatten 成 Option<String>
+    state.read_file(path, VAULT_FILE).ok().flatten()
 }
 
 #[cfg(mobile)]
@@ -120,13 +121,13 @@ impl VaultStore {
         // Rust AES-GCM——R8 收口，04 验收记录的后续项）；加密写失败（插件未就绪等）
         // 回落明文文件——宁可明文也不丢凭据。
         #[cfg(mobile)]
-        if let Some(handle) = &self.app {
-            if secure_write(handle, &self.path, &raw) {
-                // 升级迁移清理：Android 的密文落在 Kotlin 目录、明文在此处删除；
-                // iOS 密文直接覆写同路径（remove 无文件时为无操作）。
-                let _ = std::fs::remove_file(&self.path);
-                return Ok(());
-            }
+        if let Some(handle) = &self.app
+            && secure_write(handle, &self.path, &raw)
+        {
+            // 升级迁移清理：Android 的密文落在 Kotlin 目录、明文在此处删除；
+            // iOS 密文直接覆写同路径（remove 无文件时为无操作）。
+            let _ = std::fs::remove_file(&self.path);
+            return Ok(());
         }
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;

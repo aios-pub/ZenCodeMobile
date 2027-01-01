@@ -17,6 +17,13 @@ export NDK_HOME="$ANDROID_NDK_HOME"
 
 # Rust iOS targets：rustup 已装 aarch64-apple-ios / aarch64-apple-ios-sim / x86_64-apple-ios（无环境变量需求）
 
+# Rust android target 交叉编译（cargo clippy/check --target aarch64-linux-android）：
+# ring 等需要显式 CC/AR（NDK wrapper 带 API 后缀；minSdk 24）。`tauri android build` 会自行设置，无需本变量。
+export NDK_TOOLCHAIN_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+export CC_aarch64_linux_android="$NDK_TOOLCHAIN_BIN/aarch64-linux-android24-clang"
+export AR_aarch64_linux_android="$NDK_TOOLCHAIN_BIN/llvm-ar"
+
+
 # Homebrew 瓶子镜像（tuna）：tauri ios init 会内部调用 brew 安装 xcodegen / libimobiledevice，
 # 默认走 ghcr.io，本机不可达/极慢；source 本文件后即走镜像。
 export HOMEBREW_BOTTLE_DOMAIN="https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles"
