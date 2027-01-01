@@ -15,6 +15,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -39,6 +41,14 @@ class ScannerBridgeActivity : AppCompatActivity() {
 
     @Volatile
     private var delivered = false
+
+    // 真机定位（2027-01-01，v0.7.5）：预览正常但解码无产出时，帧数与持续异常
+    // 直接显示在取景页上（此前每帧异常被 catch 成 null，完全静默）
+    @Volatile
+    private var frameCount = 0
+
+    @Volatile
+    private var decodeError: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,7 +79,18 @@ class ScannerBridgeActivity : AppCompatActivity() {
                     val preview = Preview.Builder()
                         .build()
                         .also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                    // 分析流显式要 1280x720：默认 640x480 下远距离 QR 模块可能过小
                     val analysis = ImageAnalysis.Builder()
+                        .setResolutionSelector(
+                            ResolutionSelector.Builder()
+                                .setResolutionStrategy(
+                                    ResolutionStrategy(
+                                        android.util.Size(1280, 720),
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+                                    ),
+                                )
+                                .build(),
+                        )
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                     analysis.setAnalyzer(
@@ -93,9 +114,12 @@ class ScannerBridgeActivity : AppCompatActivity() {
             image.close()
             return
         }
+        frameCount++
         val text = try {
             decodeFrame(image)
         } catch (e: Exception) {
+            // 持续异常不能静默：类名+message 透出到状态栏
+            decodeError = "${e.javaClass.simpleName}: ${e.message ?: "无详情"}"
             null
         }
         image.close()
@@ -107,6 +131,14 @@ class ScannerBridgeActivity : AppCompatActivity() {
                 Toast.makeText(this, "已识别二维码", Toast.LENGTH_SHORT).show()
                 MobileScannerPlugin.emitResult(text)
                 finish()
+            }
+        } else if (frameCount % 30 == 1) {
+            val err = decodeError
+            runOnUiThread {
+                if (!isFinishing) {
+                    statusText.text =
+                        "已分析 $frameCount 帧 · ${err ?: "未识别"}"
+                }
             }
         }
     }
@@ -145,6 +177,9 @@ class ScannerBridgeActivity : AppCompatActivity() {
     private fun yPlane(image: ImageProxy): ByteArray {
         val plane = image.planes[0]
         val buf = plane.buffer
+        // Buffer 的 position 不保证为 0（复用缓冲），读取前必须归零，否则
+        // 直接拷贝路径会拿到错位数据 / remaining() 不足
+        buf.rewind()
         val rowStride = plane.rowStride
         val pixelStride = plane.pixelStride
         val width = image.width

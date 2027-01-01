@@ -109,3 +109,9 @@
 - **门禁**：本轮无 Rust/TS 改动；Kotlin 由 CI release 构建编译验证（本会话 TCC 无法本地跑 gradle）。
 - **待真机（用户）**：重扫码——预期 Toast「已识别二维码」→「已识别，正在处理…」→ 归属判定/直连。
 - **CI 编译修正（v0.7.4-alpha 首次构建失败，未发版）**：zxing API 记忆偏差三处——插件残留 journeyapps import；`rotate()` 实为 `rotateCounterClockwise()`（按 rotationDegrees 折算逆时针圈数 + 一次兜底）；`BinaryBitmap` 构造参数是 `Binarizer`（经 `HybridBinarizer` 包亮度源）。tag 未产生 release，修正后重打同名 tag。
+
+## CameraX 预览正常但解码无产出（2027-01-01，v0.7.5-alpha）
+
+- **现象（v0.7.4-alpha 真机截图）**：取景页渲染完全正常（CameraX 预览清晰、QR 大占比入画），但始终无 Toast、无回调——分析帧在跑、解码无产出且完全静默（每帧异常被 catch 成 null）。
+- **修复（防御 + 可见化）**：① `yPlane` 读取前 `buf.rewind()`（复用缓冲的 position 不保证为 0，错位数据会导致每帧构造/解码异常）；② 分析流显式 `ResolutionStrategy(1280x720)`（默认 640x480 远距 QR 模块过小）；③ 帧计数与持续异常（类名 + message）直接显示在取景页状态栏——「已分析 N 帧 · 未识别」或「已分析 N 帧 · <异常>」，下一轮真机回报即得结论。
+- **待真机（用户）**：重扫码并回报状态栏文案。
