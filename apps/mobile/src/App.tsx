@@ -55,6 +55,26 @@ async function requestNotificationPermissionOnce() {
   }
 }
 
+// 真机踩坑（2027-01-01）：app 命令 reject 的是字符串，而 Android 插件
+// （Kotlin Invoke.reject）reject 的是 { code, message } 形态的对象，
+// String(e) 会得到 "[object Object]"——取消识别（含 "cancel" 判断）与
+// 权限文案匹配全部失效，设备上只能看到乱码错误。统一在此取可读文本。
+function errText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  if (e && typeof e === "object") {
+    const o = e as { message?: unknown; code?: unknown };
+    if (typeof o.message === "string" && o.message) return o.message;
+    if (typeof o.code === "string" && o.code) return o.code;
+    try {
+      return JSON.stringify(e);
+    } catch {
+      return String(e);
+    }
+  }
+  return String(e);
+}
+
 function App() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [errorText, setErrorText] = useState("");
@@ -134,7 +154,7 @@ function App() {
       window.location.href = resolved;
       return true;
     } catch (e) {
-      setErrorText(errorCopy(String(e)));
+      setErrorText(errorCopy(errText(e)));
       return false;
     }
   }
@@ -166,7 +186,7 @@ function App() {
       return;
     } catch (e) {
       setPhase("error");
-      setErrorText(`连接失败：${String(e)}`);
+      setErrorText(`连接失败：${errText(e)}`);
     }
   }
 
@@ -199,12 +219,13 @@ function App() {
     try {
       scanned = await invoke<{ content: string }>("plugin:mobile-scanner|scan");
     } catch (e) {
-      if (String(e).toLowerCase().includes("cancel")) {
+      const detail = errText(e);
+      if (detail.toLowerCase().includes("cancel")) {
         setPhase("idle");
         return;
       }
       setPhase("error");
-      setErrorText(scanErrorCopy(String(e)));
+      setErrorText(scanErrorCopy(detail));
       return;
     }
     if (!scanned?.content) {
@@ -262,7 +283,7 @@ function App() {
       }
     } catch (e) {
       setPhase("error");
-      setErrorText(`归属判定失败：${String(e)}`);
+      setErrorText(`归属判定失败：${errText(e)}`);
     }
   }
 
@@ -280,7 +301,7 @@ function App() {
       return;
     } catch (e) {
       setPhase("error");
-      setErrorText(`添加账号失败：${String(e)}`);
+      setErrorText(`添加账号失败：${errText(e)}`);
     }
   }
 
@@ -292,7 +313,7 @@ function App() {
       return;
     } catch (e) {
       setPhase("error");
-      setErrorText(`切换账号失败：${String(e)}`);
+      setErrorText(`切换账号失败：${errText(e)}`);
     }
   }
 

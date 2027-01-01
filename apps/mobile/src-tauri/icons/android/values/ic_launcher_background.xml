@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="ic_launcher_background">#FFFFFF</color>
+  <!-- 兜底底色 = 图形均色（normalize-android-icons.py 生成）。前景已自扩展覆盖全画布，正常不露底；取同色系避免任何缝隙呈白色 -->
+  <color name="ic_launcher_background">#6B59C0</color>
 </resources>

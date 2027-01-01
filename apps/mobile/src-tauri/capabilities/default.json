@@ -16,6 +16,7 @@
     "allow-connect-device",
     "allow-overview-fetch",
     "allow-plan-scan-target",
+    "allow-resolve-remote-url",
     "deep-link:default",
     "mobile-scanner:default"
   ]

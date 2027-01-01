@@ -69,3 +69,12 @@
 - **取消语义泄漏修复**（模拟器 CDP 取证发现的真 bug）：点「返回」退出取景页时 scan promise 永远 pending——插件 sink 从不触发。修复：Activity `finish()` 时 `emitResult(null)` → `reject("cancelled")` → 前端识别 cancel 回空闲态（`emitResult` 清空 sink，成功路径二次调用为空操作）。实测序列：scan → 取景页打开 → 返回 → `rejected: cancelled` → 二次 scan 正常重开 → 再返回 → `rejected: cancelled`。
 - **错误详情透出**：`errorCopy` 兜底文案附带错误码前 60 字符；扫码 plan `open_list` 分支补全（此前漏 case 落到 default）。
 - **待真机（用户）**：真实二维码扫码全链路（识别 → 归属判定 → 直连）。
+
+## 真机反馈修复：ACL 拒绝与错误乱码（2027-01-01，用户实测 v0.7.0-alpha）
+
+- **现象**：粘贴 / 打开链接报「打开失败（Command resolve_remote_url not allowed by ACL）」；扫码报「扫码失败（[object Object]）」——两条入口链路全断。
+- **ACL 根因**：`resolve_remote_url` 只完成了三件套之一（`invoke_handler` 注册），`build.rs` 的 `AppManifest::commands` 与 `capabilities/default.json` 均缺失 → `allow-resolve-remote-url` 权限未生成、未授予。这是 AGENTS.md「ACL 三件套」第 4 次踩坑；已在 `build.rs` 命令清单处加注释标注。注意 `plan_scan_target` 内部调用 resolver 不受 ACL 影响（Rust 内部调用），受影响的是前端直接 invoke 的路径：粘贴打开、无 sid 的 `open_list`、扫码无账号时的解析。
+- **错误乱码根因**：app 命令 reject 字符串，Android 插件（Kotlin `Invoke.reject`）reject 的是 `{ code, message }` 对象，前端一律 `String(e)` → "[object Object]"，`includes("cancel")` 判断与 `scanErrorCopy` 的权限关键词匹配全部失效（取消扫码会被当成失败展示）。修复：`App.tsx` 新增 `errText()`（string / Error / {message|code} 对象 / JSON 兜底），所有用户可见错误路径统一走它。
+- **扫码插件接线核查**：`gen/android/tauri.settings.gradle` 已含 `:tauri-plugin-mobile-scanner`（指向 `plugins/mobile-scanner/android`），权限 `mobile-scanner:default` 已授予——接线正常，扫码失败详情需真机复验后按 `errText` 透出的真实 code 定位。
+- **门禁**：`cargo test` 20 通过；`cargo clippy -- -D warnings` 通过（build.rs 生成权限 + capability 校验随之验证）；`tsc --noEmit` 通过（仓库无 eslint 配置，lint 无可跑项）。
+- **待真机（用户）**：粘贴 / 打开 / 扫码三条链路复验；若扫码仍失败，按新透出的错误码继续定位。
