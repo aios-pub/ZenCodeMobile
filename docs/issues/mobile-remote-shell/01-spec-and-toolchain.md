@@ -39,7 +39,7 @@
 - 工具链全部落地于 `scripts/env.sh`（唯一事实来源）：Temurin JDK 17.0.21.1+2（tuna 镜像）、cmdline-tools 12.0 / platform-tools / android-35 / build-tools 35.0.0 / NDK 28.2.13676358（`dl.google.com` 直连）、emulator + system-images;android-35;google_apis;arm64-v8a、AVD `spike35`（pixel_6）、Rust iOS targets（rsproxy 镜装）、CocoaPods 1.17.0 与 xcodegen 2.49.1（tuna 瓶子镜像）。
 - Android 全链路实证：`pnpm tauri android build --debug --target aarch64` → APK/AAB 产出 → 模拟器安装启动 → WebView 渲染截图正常。冷构建约 20 分钟（Rust ~450 crates + Gradle 9.9.2），增量约 3–5 分钟。
 - iOS 编译证据：`cargo build --target aarch64-apple-ios-sim --lib` 产出 `libhello_lib.dylib`（22.9 MB）；`tauri ios init` 生成 `gen/apple/hello.xcodeproj`（需 CocoaPods + xcodegen）。
-- Spike 实证（spike/hello 工程内保留探测代码）：
+- Spike 实证（探测代码原在 `spike/hello` 工程；该工程已于 2027-01-01 删除，代码见 git 历史 tag `v0.7.4-alpha`）：
   - (a) **multiwebview 运行时创建失败**：Tauri CLI 2.13.1 + Android 模拟器 API 35，命令线程 `WebviewWindowBuilder::build()` 返回 `runtime error: failed to create window`（截图 `/tmp/spike-probe.png` 与 `spike/hello/src/main.js` 探测通道可复现）。官方文档称移动端多窗口支持 Android 12L+/iOS 13+（`supportsMultipleWindows` 运行时探测），但本版本 naive 创建不可用。**定稿：M1 用单 webview + 导航 + 加载遮罩**，不叠层。补充教训：Android 上 `path().app_data_dir()` 在 setup / Resumed 阶段均不可用（三次文件通道探测均失败），凭据槽位脚本要在页面 load 事件后再 eval。
   - (b) **返回键默认行为 = 杀掉 Activity**（`input keyevent KEYCODE_BACK` 后 `pidof` 为空）。**定稿：M1 必须拦截返回键实现「回到启动页」**，不能依赖默认行为；启动页与远控页之间用单 webview 导航切换。
   - (c) 插件兼容版本：barcode-scanner 2.5.0、deep-link 2.6.3（CLI 2.13.1 配套；deep-link 的 Universal Links 需上游域名放关联文件，ZenCode 只用自有 scheme，见 00 风险表）。
@@ -59,7 +59,7 @@
 
 ## 验证方式
 
-构建产物以模拟器 / 真机实际启动为准，不以编译通过为准。Spike 结论必须附可复现的命令或最小代码片段。本次 spike 的复现通道保留在 `spike/hello`（探测代码：`src-tauri/src/lib.rs` 的 `greet` 命令 spike 分支 + `src/main.js` 的自动探测）。
+构建产物以模拟器 / 真机实际启动为准，不以编译通过为准。Spike 结论必须附可复现的命令或最小代码片段。本次 spike 的复现通道为探测代码（`src-tauri/src/lib.rs` 的 `greet` 命令 spike 分支 + `src/main.js` 的自动探测）；`spike/hello` 工程已从工作树删除（见 Comments），完整保留在 git 历史 tag `v0.7.4-alpha`，查看：`git show v0.7.4-alpha:spike/hello/src-tauri/src/lib.rs`，取回整个工程：`git archive v0.7.4-alpha spike/hello | tar -x`。
 
 ## 预估
 
@@ -69,3 +69,4 @@
 
 - 2027-01-01：建立。
 - 2027-01-01：M0 执行完成（iOS 模拟器运行与真机验收除外，见验收记录的阻塞与待办）。三条 spike 结论已定稿并回填 spec「已定稿决策」；M1 结构定稿为单 webview + 导航 + 遮罩 + 返回键拦截。
+- 2027-01-01：删除 `spike/hello` 工程。依据：(a)(b)(c) 三条结论已定稿并落地到 `apps/mobile`（单 webview + 导航 + 遮罩），`apps/mobile` 自身即工具链验证；仓内 apps / plugins / scripts 均不依赖该工程；release 流水线注释中「dispatch 可切换到 spike/hello」的路径因其缺少 `scripts/post-android-init.sh` 早已不可用；且该工程沿用正式身份 `dev.zcode.mobile` / `ZenCode`，误装会与正式 App 冲突。探测代码保留在 git 历史（见「验证方式」）。M0 遗留的 iOS 模拟器 / 真机验收直接用 `apps/mobile` 执行，不再需要 hello world。

@@ -8,8 +8,6 @@ target/
 # Tauri / mobile build outputs
 apps/*/src-tauri/gen/
 apps/*/src-tauri/target/
-spike/*/src-tauri/gen/
-spike/*/src-tauri/target/
 *.apk
 *.aab
 *.ipa

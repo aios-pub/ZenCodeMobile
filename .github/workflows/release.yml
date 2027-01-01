@@ -1,6 +1,6 @@
 # 发版流水线：Android APK（aarch64）+ iOS 模拟器 .app，tag 推送时创建 GitHub Release。
 # 说明：
-# - APP_DIR 默认 apps/mobile（正式壳应用）；dispatch 可切换到 spike/hello。
+# - APP_DIR 默认 apps/mobile（正式壳应用）。
 # - Android 出 release 签名 APK（GitHub Secrets 注入固定 keystore；secrets 缺失时退回 debug 签名）。
 # - iOS 只出模拟器 .app（免签名）；真机 TestFlight 需 Apple 证书，M6 处理。
 name: release
