@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { scan, Format, type Scanned } from "@tauri-apps/plugin-barcode-scanner";
 import "./App.css";
 
-// M3 启动页：账号保险箱（R2/R3）+ 快速连接（M2 三入口，走当前槽位）。
-// R7 白名单解析在 Rust（resolve_remote_url）；捕获/应用/清空槽位由 Rust 状态机完成。
+// M4 启动页：账号保险箱（R2/R3）+ 电脑总览（R4：按账号拉 relay 设备）+ 快速连接。
+// 扫码先归属判定（plan_scan_target），命中即切槽位直连（00 图 3）。
 const DEFAULT_REMOTE_URL = "https://zcode.z.ai/remote/v4";
 
 type AccountView = {
@@ -19,6 +19,28 @@ type VaultView = {
   current: string | null;
 };
 
+type DeviceView = {
+  sid: string;
+  mid: string;
+  name: string;
+  platform: string;
+  version: string;
+  online: boolean;
+};
+
+type AccountOverview = {
+  account_id: string;
+  display_name: string;
+  error: string | null;
+  devices: DeviceView[];
+};
+
+type ScanPlanView = {
+  status: string;
+  account_id: string | null;
+  url: string | null;
+};
+
 type Phase = "idle" | "opening" | "scanning" | "error";
 
 function App() {
@@ -26,18 +48,45 @@ function App() {
   const [errorText, setErrorText] = useState("");
   const [pasteInput, setPasteInput] = useState("");
   const [vault, setVault] = useState<VaultView>({ accounts: [], current: null });
+  const [overview, setOverview] = useState<AccountOverview[] | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
 
-  useEffect(() => {
-    refreshVault();
-  }, []);
-
-  async function refreshVault() {
+  const refreshVault = useCallback(async () => {
     try {
       setVault(await invoke<VaultView>("vault_list"));
     } catch (e) {
       console.warn("vault_list failed", e);
     }
-  }
+  }, []);
+
+  const fetchOverview = useCallback(async () => {
+    if (vault.accounts.length === 0) return;
+    setOverviewLoading(true);
+    try {
+      setOverview(await invoke<AccountOverview[]>("overview_fetch"));
+    } catch (e) {
+      console.warn("overview_fetch failed", e);
+    } finally {
+      setOverviewLoading(false);
+    }
+  }, [vault.accounts.length]);
+
+  useEffect(() => {
+    refreshVault();
+  }, [refreshVault]);
+
+  useEffect(() => {
+    fetchOverview();
+  }, [fetchOverview]);
+
+  useEffect(() => {
+    // R4 刷新触发：回前台拉一次，不轮询
+    const onVisible = () => {
+      if (document.visibilityState === "visible") fetchOverview();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [fetchOverview]);
 
   // 返回 true = 已发起导航；false = 解析失败（已设置错误文案）
   async function navigateResolved(raw: string): Promise<boolean> {
@@ -53,7 +102,6 @@ function App() {
   }
 
   async function startKeepalive() {
-    // 前台保活（R2 附带）：切后台不冻结进程、不断网；失败不阻断导航。
     try {
       await invoke("plugin:mobile-keepalive|keepalive_start");
     } catch (e) {
@@ -65,6 +113,32 @@ function App() {
     setPhase("opening");
     if (await navigateResolved(DEFAULT_REMOTE_URL)) return;
     setPhase("error");
+  }
+
+  // 设备行连接：Rust connect_device 会再次过白名单并应用槽位
+  async function connectDevice(accountId: string, targetUrl: string) {
+    setPhase("opening");
+    await startKeepalive();
+    try {
+      await invoke("connect_device", {
+        accountId,
+        targetUrl,
+      });
+      return;
+    } catch (e) {
+      setPhase("error");
+      setErrorText(`连接失败：${String(e)}`);
+    }
+  }
+
+  function deviceUrl(device: DeviceView): string {
+    const params = new URLSearchParams({
+      app_version: "4.2.0",
+      sid: device.sid,
+      mid: device.mid,
+      name: device.name,
+    });
+    return `https://zcode.z.ai/remote/v4?${params.toString()}`;
   }
 
   async function startScan() {
@@ -85,23 +159,64 @@ function App() {
       setPhase("idle");
       return;
     }
-    if (await navigateResolved(scanned.content)) return;
-    setPhase("error");
+    await handleScannedContent(scanned.content);
+  }
+
+  async function handleScannedContent(content: string) {
+    const hasSid = /[?&]sid=/.test(content) || content.startsWith("zencode://remote?");
+    if (!hasSid || vault.accounts.length === 0) {
+      // 无 sid（设备列表路径）或还没有任何账号：交给官方页面处理
+      if (await navigateResolved(content)) return;
+      setPhase("error");
+      return;
+    }
+    setPhase("opening");
+    try {
+      const plan = await invoke<ScanPlanView>("plan_scan_target", { raw: content });
+      switch (plan.status) {
+        case "connect":
+        case "offline": {
+          // offline 也导航：由官方页面呈现离线失败页与「选择其他设备」
+          if (plan.account_id && plan.url) {
+            await startKeepalive();
+            await invoke("connect_device", {
+              accountId: plan.account_id,
+              targetUrl: plan.url,
+            });
+            return;
+          }
+          setPhase("error");
+          setErrorText("归属判定结果无效。");
+          return;
+        }
+        case "unknown_account":
+          setPhase("error");
+          setErrorText("这台电脑不属于已添加的账号。请先在对应电脑登录并开启远程控制，或添加它的账号。");
+          return;
+        case "reauth":
+          setPhase("error");
+          setErrorText("某个账号需要重新登录才能确认归属。请在账号区重新登录后再扫码。");
+          return;
+        default:
+          if (await navigateResolved(content)) return;
+          setPhase("error");
+      }
+    } catch (e) {
+      setPhase("error");
+      setErrorText(`归属判定失败：${String(e)}`);
+    }
   }
 
   async function openPasted() {
     const raw = pasteInput.trim();
     if (!raw) return;
-    setPhase("opening");
-    if (await navigateResolved(raw)) return;
-    setPhase("error");
+    await handleScannedContent(raw);
   }
 
   async function addAccount() {
     setPhase("opening");
     await startKeepalive();
     try {
-      // Rust 状态机：导航远控页 → 清空槽位 → 登录门禁；登录后自动捕获新账号
       await invoke("add_account");
       return;
     } catch (e) {
@@ -114,7 +229,6 @@ function App() {
     setPhase("opening");
     await startKeepalive();
     try {
-      // Rust 状态机：应用该账号槽位 → 以其会话进入远控页
       await invoke("connect_account", { id });
       return;
     } catch (e) {
@@ -127,6 +241,7 @@ function App() {
     if (!window.confirm(`移除账号「${name}」？只清除本机记录，不影响电脑端登录。`)) return;
     try {
       setVault(await invoke<VaultView>("vault_remove", { id }));
+      setOverview(null);
     } catch (e) {
       console.warn("vault_remove failed", e);
     }
@@ -169,6 +284,64 @@ function App() {
           <button className="secondary add-account" onClick={addAccount}>
             ＋ 添加账号
           </button>
+
+          {hasAccounts && (
+            <>
+              <p className="section-label">
+                电脑
+                <button className="refresh" onClick={fetchOverview}>
+                  {overviewLoading ? "刷新中…" : "刷新"}
+                </button>
+              </p>
+              {!overview && overviewLoading && (
+                <div className="panel">
+                  <p>正在加载设备…</p>
+                </div>
+              )}
+              {overview &&
+                overview.map((group) => (
+                  <div key={group.account_id} className="overview-group">
+                    {group.error && (
+                      <div className="panel error">
+                        <p>
+                          {group.display_name}：
+                          {group.error === "REAUTH_REQUIRED"
+                            ? "需要重新登录"
+                            : group.error === "RELAY_UNREACHABLE"
+                              ? "无法连接服务"
+                              : group.error}
+                        </p>
+                      </div>
+                    )}
+                    {!group.error && group.devices.length === 0 && (
+                      <div className="panel">
+                        <p>{group.display_name}：暂无设备。在电脑端开启远程控制后刷新。</p>
+                      </div>
+                    )}
+                    {!group.error &&
+                      group.devices.map((device) => (
+                        <button
+                          key={device.sid}
+                          className={`device-row ${device.online ? "" : "device-offline"}`}
+                          onClick={() => connectDevice(group.account_id, deviceUrl(device))}
+                        >
+                          <span className="account-meta">
+                            <span className="device-name">
+                              {device.name || "未命名设备"}
+                              {device.online && <span className="dot-online" />}
+                            </span>
+                            <span className="account-provider">
+                              {device.online
+                                ? `${device.platform || "未知平台"}${device.version ? ` · ZenCode ${device.version}` : ""}`
+                                : "离线"}
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                </div>
+              ))}
+            </>
+          )}
 
           <p className="section-label">快速连接{vault.current ? "（当前账号）" : ""}</p>
           <button className="primary" onClick={startScan}>

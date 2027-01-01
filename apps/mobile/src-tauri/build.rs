@@ -9,6 +9,9 @@ fn main() {
         "vault_remove",
         "connect_account",
         "add_account",
+        "connect_device",
+        "overview_fetch",
+        "plan_scan_target",
     ]));
     tauri_build::try_build(attributes).unwrap();
 }

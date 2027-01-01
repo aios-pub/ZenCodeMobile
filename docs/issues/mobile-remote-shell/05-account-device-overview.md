@@ -46,6 +46,15 @@
 
 4–5 人日。
 
+## 进度记录（2027-01-01，版本 0.5.0-alpha，tag `v0.5.0-alpha`）
+
+- **实现**：`relay_client.rs`（Relay V2 HTTP：GET device + Bearer JWT，401→REAUTH_REQUIRED/Business/Unreachable 分类，类型镜像上游 contract）；命令 `overview_fetch`（按账号拉取，debug 下 provider=="fake-relay" 路由本机假 relay `127.0.0.1:8888`）、`plan_scan_target`（扫码归属判定，纯逻辑 `pick_account_for_sid` 单测 5 分支）、`connect_device`（再过 R7 白名单 + Pending::Apply 携带 target_url）。启动页新增「电脑」区：按账号分组、平台/版本/在线绿点、离线灰显、刷新 + 回前台刷新（visibilitychange，不轮询）；扫码改走归属判定四分支文案。
+- **ACL 追加教训**：每个新 app 命令都必须同时进 build.rs `AppManifest::commands` 与 default capability——`overview_fetch` 首测即被拒（与 M3 同类错误，第三次发生，写进 AGENTS 备忘）。
+- **模拟器验证（fake-relay + CDP，截图）**：注入 provider=fake-relay 测试账号 → 总览返回「李进的 MacBook（在线）+ Home PC（离线）」，UI 绿点/灰显正确；「李进」组对生产 relay 401 → 正确显示重登错误。点设备行 `connect_device` → 槽位写入 → 页面加载。
+- **重要行为确认（非缺陷）**：fake JWT 触发官方页面 401 → **页面自行清除本地会话并回退无 sid 登录门禁**（上游文档「token 401 清本地会话」安全行为）——这反向证明了槽位写入与页面读取整链路工作。「页面接受真实会话」归真机验收。
+- **待真机（用户）**：真实登录 → 总览显示真实设备 → 点设备直连；扫码真机相机 + 归属判定四分支；切后台保活效果。
+- 待办（M4 收尾）：扫码无命中→添加账号→自动继续直连（当前只提示）；总览离线缓存展示（R4 缓存标注「可能已过期」）。
+
 ## Comments
 
 - 2027-01-01：建立。v0.2 = M3 + M4。

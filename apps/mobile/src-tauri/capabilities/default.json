@@ -14,6 +14,9 @@
     "allow-vault-list",
     "allow-vault-remove",
     "allow-connect-account",
-    "allow-add-account"
+    "allow-add-account",
+    "allow-connect-device",
+    "allow-overview-fetch",
+    "allow-plan-scan-target"
   ]
 }

@@ -1,6 +1,7 @@
 //! ZenCode Mobile 壳。Rust 侧职责（R9/R11）：入口解析（R7）、多账号保险箱与凭据槽位
 //! （R2/R3/R8）、保活/扫码插件注册。远控页面、登录与 bridge 全部由官方托管页面负责。
 
+mod relay_client;
 mod vault;
 
 use serde::Serialize;
@@ -200,7 +201,7 @@ fn connect_account(window: tauri::WebviewWindow, id: String) -> Result<(), Strin
     window
         .app_handle()
         .state::<PendingNav>()
-        .set_apply(id);
+        .set_apply(id, REMOTE_BASE_URL.to_string());
     let url = REMOTE_BASE_URL
         .parse::<tauri::Url>()
         .map_err(|e| e.to_string())?;
@@ -217,17 +218,200 @@ fn add_account(window: tauri::WebviewWindow) -> Result<(), String> {
     window.navigate(url).map_err(|e| e.to_string())
 }
 
+// ---------- M4：设备总览与扫码归属判定 ----------
+
+/// debug 构建下 provider 为 "fake-relay" 的账号走本机假 relay（adb reverse tcp:8888），
+/// 供模拟器验证总览正路径；release 恒为生产 origin。
+fn relay_origin_for(provider: &str) -> String {
+    #[cfg(debug_assertions)]
+    {
+        if provider == "fake-relay" {
+            return "http://127.0.0.1:8888".to_string();
+        }
+    }
+    let _ = provider;
+    relay_client::PRODUCTION_API_ORIGIN.to_string()
+}
+
+#[derive(Serialize, Clone)]
+struct DeviceView {
+    sid: String,
+    mid: String,
+    name: String,
+    platform: String,
+    version: String,
+    online: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct AccountOverview {
+    account_id: String,
+    display_name: String,
+    error: Option<String>,
+    devices: Vec<DeviceView>,
+}
+
+#[tauri::command]
+async fn overview_fetch(webview: tauri::WebviewWindow) -> Result<Vec<AccountOverview>, String> {
+    let store = load_store(&webview)?;
+    let client = reqwest::Client::new();
+    let mut out = Vec::new();
+    for account in store.vault.accounts.values() {
+        let origin = relay_origin_for(&account.provider);
+        let jwt = account
+            .snapshot
+            .get("zcodejwttoken")
+            .cloned()
+            .unwrap_or_default();
+        let mut view = AccountOverview {
+            account_id: account.id.clone(),
+            display_name: account.display_name.clone(),
+            error: None,
+            devices: Vec::new(),
+        };
+        if jwt.is_empty() {
+            view.error = Some("REAUTH_REQUIRED".into());
+        } else {
+            match relay_client::fetch_devices(&origin, &jwt, &client).await {
+                Ok(mut devices) => {
+                    devices.sort_by_key(|d| std::cmp::Reverse(d.created_at));
+                    view.devices = devices
+                        .iter()
+                        .map(|d| DeviceView {
+                            sid: d.device_sid.clone(),
+                            mid: d.device_mid.clone(),
+                            name: d.meta.name.clone().unwrap_or_default(),
+                            platform: d.meta.platform.clone().unwrap_or_default(),
+                            version: d.meta.version.clone().unwrap_or_default(),
+                            online: d.online,
+                        })
+                        .collect();
+                }
+                Err(e) => view.error = Some(format!("{}: {}", e.code(), e)),
+            }
+        }
+        out.push(view);
+    }
+    Ok(out)
+}
+
+#[derive(Serialize, Clone)]
+struct ScanPlanView {
+    status: String,
+    account_id: Option<String>,
+    url: Option<String>,
+}
+
+/// 扫码归属判定：解析 → 各账号拉设备 → 找 device_sid（R4 判定一次性，不轮询）。
+#[tauri::command]
+async fn plan_scan_target(
+    webview: tauri::WebviewWindow,
+    raw: String,
+) -> Result<ScanPlanView, String> {
+    let resolved = resolve_remote_url(raw)?;
+    let parsed = url::Url::parse(&resolved).map_err(|e| e.to_string())?;
+    let sid = parsed
+        .query_pairs()
+        .find(|(k, _)| k == "sid")
+        .map(|(_, v)| v.into_owned());
+    let Some(sid) = sid else {
+        // 无 sid：直接以当前槽位打开设备列表
+        return Ok(ScanPlanView {
+            status: "open_list".into(),
+            account_id: None,
+            url: Some(resolved),
+        });
+    };
+    let store = load_store(&webview)?;
+    let client = reqwest::Client::new();
+    let mut lists = Vec::new();
+    for account in store.vault.accounts.values() {
+        let origin = relay_origin_for(&account.provider);
+        let jwt = account
+            .snapshot
+            .get("zcodejwttoken")
+            .cloned()
+            .unwrap_or_default();
+        if jwt.is_empty() {
+            lists.push(relay_client::AccountDevices {
+                account_id: account.id.clone(),
+                jwt_valid: false,
+                devices: None,
+            });
+            continue;
+        }
+        let devices = match relay_client::fetch_devices(&origin, &jwt, &client).await {
+            Ok(devices) => Some(devices),
+            Err(relay_client::RelayError::ReauthRequired) => {
+                lists.push(relay_client::AccountDevices {
+                    account_id: account.id.clone(),
+                    jwt_valid: false,
+                    devices: None,
+                });
+                continue;
+            }
+            Err(_) => None,
+        };
+        lists.push(relay_client::AccountDevices {
+            account_id: account.id.clone(),
+            jwt_valid: true,
+            devices,
+        });
+    }
+    let plan = relay_client::pick_account_for_sid(&sid, resolved, &lists);
+    Ok(match plan {
+        relay_client::ScanPlan::Connect { account_id, url } => ScanPlanView {
+            status: "connect".into(),
+            account_id: Some(account_id),
+            url: Some(url),
+        },
+        relay_client::ScanPlan::Offline { account_id, url } => ScanPlanView {
+            status: "offline".into(),
+            account_id: Some(account_id),
+            url: Some(url),
+        },
+        relay_client::ScanPlan::UnknownAccount => ScanPlanView {
+            status: "unknown_account".into(),
+            account_id: None,
+            url: None,
+        },
+        relay_client::ScanPlan::ReauthNeeded => ScanPlanView {
+            status: "reauth".into(),
+            account_id: None,
+            url: None,
+        },
+    })
+}
+
+/// 连接指定设备：应用账号槽位后直连目标 URL（含 sid）。
+#[tauri::command]
+fn connect_device(
+    window: tauri::WebviewWindow,
+    account_id: String,
+    target_url: String,
+) -> Result<(), String> {
+    // target_url 必须再次通过白名单（R7），不信任 UI 传入
+    let checked = resolve_remote_url(target_url)?;
+    window
+        .app_handle()
+        .state::<PendingNav>()
+        .set_apply(account_id, checked);
+    let url = REMOTE_BASE_URL.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+    window.navigate(url).map_err(|e| e.to_string())
+}
+
 /// 导航意图状态机（00 图 2 / 图 3 的壳侧实现）。
 struct PendingNav(Mutex<Option<Pending>>);
 
 enum Pending {
-    Apply(String),
+    /// 应用槽位后 replace 到 target_url（base URL 或带 sid 的直连 URL）
+    Apply { id: String, target_url: String },
     LoginFresh { cleared: bool },
 }
 
 impl PendingNav {
-    fn set_apply(&self, id: String) {
-        *self.0.lock().unwrap() = Some(Pending::Apply(id));
+    fn set_apply(&self, id: String, target_url: String) {
+        *self.0.lock().unwrap() = Some(Pending::Apply { id, target_url });
     }
     fn set_login_fresh(&self) {
         *self.0.lock().unwrap() = Some(Pending::LoginFresh { cleared: false });
@@ -276,7 +460,10 @@ pub fn run() {
             vault_list,
             vault_remove,
             connect_account,
-            add_account
+            add_account,
+            connect_device,
+            overview_fetch,
+            plan_scan_target
         ])
         .on_page_load(|webview, payload| {
             // 远控页加载完成：按导航意图应用/清空槽位，并常规捕获会话（R2）。
@@ -289,7 +476,7 @@ pub fn run() {
                 let pending = app.state::<PendingNav>();
                 let pending_taken = pending.take();
                 match pending_taken {
-                    Some(Pending::Apply(id)) => {
+                    Some(Pending::Apply { id, target_url }) => {
                         let store = match VaultStore::load(app) {
                             Ok(s) => s,
                             Err(_) => return,
@@ -298,7 +485,7 @@ pub fn run() {
                             let _ = webview.eval(vault::apply_slot_script(&account.snapshot));
                             let _ = webview.eval(format!(
                                 "location.replace({});",
-                                serde_json::to_string(REMOTE_BASE_URL).unwrap_or_default()
+                                serde_json::to_string(&target_url).unwrap_or_default()
                             ));
                         }
                         // apply 后页面用已注入的会话直连；capture 由二次加载常规触发。

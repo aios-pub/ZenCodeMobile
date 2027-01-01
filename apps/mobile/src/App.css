@@ -234,3 +234,46 @@ body {
 
   margin: 20px 0 0;
 }
+
+.device-row {
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  align-items: center;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(242, 242, 247, 0.18);
+  border-radius: 12px;
+  text-align: left;
+  margin-bottom: 8px;
+}
+
+.device-offline {
+  opacity: 0.5;
+}
+
+.device-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f2f2f7;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot-online {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  display: inline-block;
+}
+
+.refresh {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #c4b5fd;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
