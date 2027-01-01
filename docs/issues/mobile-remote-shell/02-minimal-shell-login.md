@@ -48,3 +48,9 @@
   - **重要发现并已修复**：裸 `/remote/v4`（缺 `app_version`）会被官方页面判为 "Mobile Connection Invalid / Missing relay parameters"；resolver 现在自动补 `app_version`（M1 默认 4.2.0，与上游桌面检出一致，M4 改动态获取），单测覆盖。
   - 诊断通道：debug 构建的 WebView CDP（`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`）；DPR 2.625，`input tap` 需按物理像素换算。
   - 待真机（用户）：登录流程、会话保持、杀进程重开；返回键 = 退出 App（修订范围，M5 拦截）。
+- 2027-01-01 真机反馈修复——启动图标四边大量空白（对照「传统图标 100% 显示」）：根因有二。
+  ① `post-android-init.sh` 只同步 `ic_launcher*.png`，`tauri icon` 生成的 `mipmap-anydpi-v26/ic_launcher.xml` 与 `values/ic_launcher_background.xml` 未进 gen/，API 26+ 启动器把 `ic_launcher.png` 按 legacy 图标缩小套边框渲染；
+  ② `tauri icon` 产物几何偏差：legacy 图形仅占画布 71%（四周烘入透明边），foreground 图形占 108dp 画布约 90dp（超启动器 72dp 可视窗，启用 adaptive 后边缘反被裁）。
+  修复：新增 `apps/mobile/scripts/normalize-android-icons.py`（Pillow，本机规范化后产物提交；重跑 `tauri icon` 后需重跑该脚本）——legacy 全出血、round 圆形蒙版、foreground 图形精确占中央 2/3（= 72dp 可视窗）；init 脚本补齐 adaptive 三件套同步（15 PNG + anydpi-v26 XML + 背景色，共 17 文件）。
+  已验证：PNG 几何实测达标（legacy content 100%、foreground 图形落于 72–360/432px 窗口）、XML 语法与资源引用静态校验通过、init 脚本幂等重跑通过、`bash -n` 通过。
+  **pending（构建与真机）**：ZCode 会话读 `/Volumes/PSSD/dev` 的 SDK/NDK 被 macOS TCC 拒绝（EPERM，宿主 App 未获该路径授权），APK 构建验证与真机启动器视觉复验需在用户终端执行 `source scripts/env.sh && pnpm --dir apps/mobile tauri android build --debug --target aarch64` 后确认；或给 ZCode 授予磁盘访问权限后由代理重跑。

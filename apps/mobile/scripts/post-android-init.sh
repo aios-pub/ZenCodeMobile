@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # `tauri android init` 每次都会重新生成 gen/，两个已知偏差在此统一修正（init 后、build 前运行）：
-# 1. 启动图标：init 不会采用 `tauri icon` 生成的 mipmap，把 icons/android 覆盖进 gen res。
+# 1. 启动图标：init 不会采用 `tauri icon` 生成的图标，把 icons/android 的 PNG、
+#    adaptive icon XML（mipmap-anydpi-v26）与背景色成套覆盖进 gen res。只同步 PNG 时
+#    gen/ 缺 adaptive 定义，API 26+ 启动器把 ic_launcher.png 按 legacy 图标缩小套边框，
+#    真机表现为图标四边大量空白（2027-01-01 真机反馈）；PNG 几何由
+#    scripts/normalize-android-icons.py 预先规范化（legacy 全出血、foreground 占 72dp 可视窗）。
 # 2. 避让系统栏：模板 MainActivity 显式调用 enableEdgeToEdge()，WebView 内容会顶进状态栏
 #    （时钟压住远控页顶栏）。官方页面为浏览器设计、无法自行避让，壳内移除该调用，
 #    恢复"系统栏不与内容重叠"的常规行为。M5 若做 insets-aware 再评估重新启用。
@@ -19,19 +23,25 @@ if [ ! -d "$GEN" ]; then
   exit 1
 fi
 
-# --- 1) 启动图标 ---
+# --- 1) 启动图标（PNG + adaptive icon XML + 背景色，三件套缺一不可）---
 DST="$GEN/app/src/main/res"
 count=0
-for dir in "$SRC"/mipmap-*dpi; do
+for dir in "$SRC"/mipmap-*dpi "$SRC"/mipmap-anydpi-v26; do
   [ -d "$dir" ] || continue
   name="$(basename "$dir")"
   mkdir -p "$DST/$name"
-  for f in "$dir"/ic_launcher*.png; do
+  for f in "$dir"/ic_launcher*.png "$dir"/ic_launcher*.xml; do
     [ -f "$f" ] || continue
     cp "$f" "$DST/$name/"
     count=$((count + 1))
   done
 done
+# adaptive background 颜色（@color/ic_launcher_background，被 anydpi-v26 XML 引用）
+if [ -f "$SRC/values/ic_launcher_background.xml" ]; then
+  mkdir -p "$DST/values"
+  cp "$SRC/values/ic_launcher_background.xml" "$DST/values/"
+  count=$((count + 1))
+fi
 echo "synced $count launcher icon files"
 
 # --- 1.4) release 签名注入（读 ZENCODE_KEYSTORE_* 环境变量；见 patch-release-signing.py 注释）
