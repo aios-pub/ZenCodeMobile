@@ -63,6 +63,8 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         run: |
           pnpm exec tauri android init
+          # init 不会采用 tauri icon 生成的启动图标，必须在其后覆盖（见脚本注释）
+          bash scripts/sync-android-icons.sh
           pnpm exec tauri android build --debug --target aarch64
 
       - name: 收集 APK
