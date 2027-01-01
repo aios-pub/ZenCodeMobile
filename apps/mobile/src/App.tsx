@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./App.css";
@@ -43,11 +43,6 @@ type ScanPlanView = {
 };
 
 type Phase = "idle" | "opening" | "scanning" | "error";
-
-// 导航看门狗句柄放在模块层：connect_* 成功返回或 location.href 赋值后，若页面导航成功，
-// 整个 JS 上下文随页面替换销毁，定时器自然消失；定时器仍触发 = 导航从未发生
-// （真机"扫码后无响应"的唯一静默路径），显式落错误面板定位（2027-01-01）。
-let watchdogTimer: number | undefined;
 
 // 真机定位（2027-01-01，R8 安全：不含 token；name 参数丢弃；sid 只取前 8 位）
 function scanDebugPrefix(content: string): string {
@@ -98,6 +93,10 @@ function App() {
   const [statusText, setStatusText] = useState("正在打开远程控制…");
   // 启动页常驻脚注：上次扫码走到了哪一步（真机定位用，替代静默）
   const [lastScan, setLastScan] = useState("");
+  // 导航看门狗句柄：connect_* 成功返回或 location.href 赋值后，若页面导航成功，
+  // 整个 JS 上下文随页面替换销毁，定时器自然消失；定时器仍触发 = 导航从未发生
+  // （真机"扫码后无响应"的唯一静默路径），显式落错误面板定位（2027-01-01）。
+  const watchdogTimer = useRef<number | undefined>(undefined);
   const [pasteInput, setPasteInput] = useState("");
   const [vault, setVault] = useState<VaultView>({ accounts: [], current: null });
   const [overview, setOverview] = useState<AccountOverview[] | null>(null);
@@ -124,6 +123,9 @@ function App() {
   }, [vault.accounts.length]);
 
   useEffect(() => {
+    // 挂载期经 Tauri IPC 拉初始数据：setState 在 await 之后异步发生，
+    // 非同步 setState 触发的级联渲染场景（react-hooks v6 规则误报面），定向豁免。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     refreshVault();
   }, [refreshVault]);
 
@@ -154,6 +156,8 @@ function App() {
   }, []);
 
   useEffect(() => {
+    // 同上：异步 IPC 拉取后 setState，非同步级联场景，定向豁免。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchOverview();
   }, [fetchOverview]);
 
@@ -166,17 +170,17 @@ function App() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [fetchOverview]);
 
-  // 导航看门狗：见模块层注释。重试入口要清掉旧定时器，避免误报。
+  // 导航看门狗：见上方注释。重试入口要清掉旧定时器，避免误报。
   function clearNavigationWatchdog() {
-    if (watchdogTimer !== undefined) {
-      window.clearTimeout(watchdogTimer);
-      watchdogTimer = undefined;
+    if (watchdogTimer.current !== undefined) {
+      window.clearTimeout(watchdogTimer.current);
+      watchdogTimer.current = undefined;
     }
   }
   function armNavigationWatchdog() {
     clearNavigationWatchdog();
-    watchdogTimer = window.setTimeout(() => {
-      watchdogTimer = undefined;
+    watchdogTimer.current = window.setTimeout(() => {
+      watchdogTimer.current = undefined;
       setPhase("error");
       setErrorText("页面没有跳转（仍在启动页）。请再试一次；若复现请把此提示反馈给开发者。");
     }, 8000);
@@ -188,6 +192,8 @@ function App() {
       const resolved = await invoke<string>("resolve_remote_url", { raw });
       await startKeepalive();
       armNavigationWatchdog();
+      // 导航赋值是本函数的唯一目的（react-hooks/immutability 对 window 属性赋值的规则豁免）
+      // eslint-disable-next-line react-hooks/immutability
       window.location.href = resolved;
       return true;
     } catch (e) {
@@ -537,6 +543,9 @@ function AccountRow({
   onConnect: () => void;
   onRemove: () => void;
 }) {
+  // 有效期徽章的"当前时间"按渲染时刻取：账号行随会话短生命周期重建，
+  // 不订阅时钟（react-hooks/purity 对渲染期取时的规则豁免，依据如上）。
+  // eslint-disable-next-line react-hooks/purity
   const now = Math.floor(Date.now() / 1000);
   const expired = account.jwt_exp > 0 && account.jwt_exp <= now;
   const expiringSoon = !expired && account.jwt_exp > 0 && account.jwt_exp - now < 7 * 86400;

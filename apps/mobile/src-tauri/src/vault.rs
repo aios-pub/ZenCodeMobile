@@ -17,16 +17,15 @@ use tauri::Manager;
 pub const VAULT_FILE: &str = "vault.json";
 
 #[cfg(mobile)]
-fn secure_read(app: &tauri::AppHandle<tauri::Wry>, name: &str) -> Option<String> {
-    app.try_state::<tauri_plugin_mobile_secure_store::SecureStore<tauri::Wry>>()
-        .ok()
-        .and_then(|s| s.read(name).ok())
+fn secure_read(app: &tauri::AppHandle<tauri::Wry>, path: &std::path::Path) -> Option<String> {
+    let state = app.try_state::<tauri_plugin_mobile_secure_store::SecureStore>()?;
+    state.read_file(path, VAULT_FILE).ok()
 }
 
 #[cfg(mobile)]
-fn secure_write(app: &tauri::AppHandle<tauri::Wry>, name: &str, content: &str) -> bool {
-    app.try_state::<tauri_plugin_mobile_secure_store::SecureStore<tauri::Wry>>()
-        .map(|s| s.write(name, content).is_ok())
+fn secure_write(app: &tauri::AppHandle<tauri::Wry>, path: &std::path::Path, content: &str) -> bool {
+    app.try_state::<tauri_plugin_mobile_secure_store::SecureStore>()
+        .map(|s| s.write_file(path, VAULT_FILE, content).is_ok())
         .unwrap_or(false)
 }
 
@@ -91,7 +90,7 @@ impl VaultStore {
     /// 无加密文件但有明文 legacy（升级安装场景）时自动迁移——立即写加密并删明文。
     pub fn load_store(app: &tauri::AppHandle<tauri::Wry>, path: PathBuf) -> Result<Self, String> {
         #[cfg(mobile)]
-        if let Some(content) = secure_read(app, VAULT_FILE) {
+        if let Some(content) = secure_read(app, &path) {
             let vault = serde_json::from_str::<Vault>(&content)
                 .map_err(|e| format!("VAULT_ENCRYPTED_PARSE: {e}"))?;
             return Ok(Self {
@@ -107,7 +106,7 @@ impl VaultStore {
             // 明文 legacy 迁移：有账号才需要；加密写成功后删明文（宁可迁移失败回落明文，不丢凭据）
             if !store.vault.accounts.is_empty() {
                 let raw = serde_json::to_string(&store.vault).map_err(|e| e.to_string())?;
-                if secure_write(app, VAULT_FILE, &raw) {
+                if secure_write(app, &store.path, &raw) {
                     let _ = std::fs::remove_file(&store.path);
                 }
             }
@@ -117,12 +116,14 @@ impl VaultStore {
 
     pub fn persist(&self) -> Result<(), String> {
         let raw = serde_json::to_string(&self.vault).map_err(|e| e.to_string())?;
-        // 移动端：写 AndroidKeyStore AES-GCM 加密存储（R8 收口，04 验收记录的后续项）；
-        // 加密写失败（插件未就绪等）回落明文文件——宁可明文也不丢凭据。
+        // 移动端：写安全加密存储（Android=Keystore AES-GCM 经 Kotlin；iOS=钥匙串密钥经
+        // Rust AES-GCM——R8 收口，04 验收记录的后续项）；加密写失败（插件未就绪等）
+        // 回落明文文件——宁可明文也不丢凭据。
         #[cfg(mobile)]
         if let Some(handle) = &self.app {
-            if secure_write(handle, VAULT_FILE, &raw) {
-                // 升级迁移清理：明文 legacy 不再保留（07-29 升级安装保留保险箱）
+            if secure_write(handle, &self.path, &raw) {
+                // 升级迁移清理：Android 的密文落在 Kotlin 目录、明文在此处删除；
+                // iOS 密文直接覆写同路径（remove 无文件时为无操作）。
                 let _ = std::fs::remove_file(&self.path);
                 return Ok(());
             }

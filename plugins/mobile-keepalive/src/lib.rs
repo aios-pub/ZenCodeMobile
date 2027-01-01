@@ -22,7 +22,11 @@ impl<R: Runtime> KeepAliveHandle<R> {
 
 /// 停保活：无句柄（未初始化 / iOS 未实现）时为无操作。
 pub fn stop<R: Runtime, M: Manager<R>>(manager: &M) -> Result<(), tauri::Error> {
-    manager.try_state::<KeepAliveHandle<R>>()?.stop()
+    if let Some(state) = manager.try_state::<KeepAliveHandle<R>>() {
+        state.stop()
+    } else {
+        Ok(())
+    }
 }
 
 /// 初始化保活插件。iOS 前台保活机制不同（无前台服务概念），属 M5 真机阶段。
