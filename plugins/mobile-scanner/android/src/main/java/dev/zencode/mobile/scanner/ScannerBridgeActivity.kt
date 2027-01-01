@@ -145,17 +145,16 @@ class ScannerBridgeActivity : AppCompatActivity() {
 
     private fun decodeFrame(image: ImageProxy): String? {
         val data = yPlane(image)
-        var source: LuminanceSource = PlanarYUVLuminanceSource(
+        // QR 三个定位图案天然支持任意 90° 朝向，无需旋转帧——
+        // v0.7.5 真机实证：该设备 rotationDegrees=90/270，而
+        // PlanarYUVLuminanceSource 不支持旋转（基类直接抛 UnsupportedOperationException），
+        // 每帧都在解码前抛异常，691 帧 0 次进入解码器
+        val source: LuminanceSource = PlanarYUVLuminanceSource(
             data, image.width, image.height,
             0, 0, image.width, image.height,
             false,
         )
-        // rotationDegrees = 帧顺时针摆正所需角度；zxing 只提供逆时针 90°（rotateCounterClockwise）
-        val rotation = image.imageInfo.rotationDegrees % 360
-        val ccwTurns = ((360 - rotation) % 360) / 90
-        repeat(ccwTurns) { source = source.rotateCounterClockwise() }
-        // 仍不中再补一次 90°（跨 OEM 方向差异兜底）
-        return tryDecode(source) ?: tryDecode(source.rotateCounterClockwise())
+        return tryDecode(source)
     }
 
     private fun tryDecode(source: LuminanceSource): String? =
