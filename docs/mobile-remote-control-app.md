@@ -95,4 +95,5 @@ Rust：对每个未过期账号并行 GET /api/v1/remote/device
 - **(b) 返回键默认行为 = 结束 Activity**（`KEYCODE_BACK` 后进程退出）。M1 必须拦截返回键实现「回到启动页」；iOS 返回手势在 M1 真机阶段验证。
 - **(c) 插件版本**：barcode-scanner 2.5.0、deep-link 2.6.3（Tauri CLI 2.13.1 配套）。deep-link 只注册自有 scheme `zencode://`（Universal Links 需上游域名放关联文件，不采用）。
 - **(d) Android path resolver 时序**：`app_data_dir()` 在 setup 与 Resumed 阶段均失败（三次探测实证）。R2 的「回到启动页清空槽位」必须在**页面导航/加载事件之后**执行 eval，不得在 setup 期间写 localStorage。
+- **(e) Android 系统栏避让（2027-01-01 实测定稿）**：模板 `MainActivity` 的 `enableEdgeToEdge()` 会让 WebView 内容顶进状态栏（时钟压住远控页顶栏）。上游页面为浏览器设计、无法自行避让，壳内移除该调用（`scripts/post-android-init.sh`，init 后运行，本地与 CI 共用）。不做 opt-out 开关或 insets 兜底分支：WebView 壳由系统栏避让内容是成熟稳态；M5 评估 insets-aware 时再议。
 - **(e) 构建**：Android 目标限定 `--target aarch64`（增量 3–5 分钟；四 ABI 全量仅发布时构建）；`tauri ios build --target` 取值 `aarch64 / aarch64-sim / x86_64`。iOS 模拟器运行验收待重启（CoreSimulatorService ENOMEM）与 runtime 下载完成后补做。

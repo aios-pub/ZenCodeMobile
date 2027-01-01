@@ -51,4 +51,5 @@
   - 模拟器验证（API 35，截图 + CDP 取证）：粘贴 `https://zcode.z.ai/remote/v4` → resolver 自动补 `app_version=4.2.0` → 壳内渲染登录门禁；模拟器无相机，`scan()` 失败路径正确显示「扫码失败，请重试或改用粘贴链接」。
   - 诊断技巧：键盘弹出后 WebView 视口重排（adjustResize），固定坐标 `input tap` 会点错元素——CDP 直接驱动 DOM 最可靠。
   - **待真机（用户）**：相机扫码 → 5s 直连目标电脑；未登录扫码 → 登录后自动回到目标；相机权限拒绝的系统引导。
+  - **真机反馈修复（用户实测 v0.2.1-alpha 后报告状态栏遮挡页面顶栏）**：根因是模板 `MainActivity` 显式调用 `enableEdgeToEdge()`，WebView 内容顶进系统栏；上游页面为浏览器设计、无法自行避让（R1 不改页面），故在 `scripts/post-android-init.sh`（init 后、build 前运行，替代 sync-android-icons.sh）中移除该调用并同步覆盖启动图标，本地 + CI 双端生效。模拟器验证：状态栏独立、内容从其下方开始。成熟方案选择：WebView 壳由系统栏避让内容；M5 若做 insets-aware（重新 edge-to-edge + ViewCompat insets padding）需与上游页面能力一起评估，当前不做兜底。
   - 版本备注：00 里程碑表写的是 M2 → v0.1；实际 M1 提前占了 v0.1.0-alpha，M2 用 v0.2.0-alpha，语义递进不受影响。
