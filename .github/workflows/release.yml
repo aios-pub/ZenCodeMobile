@@ -1,0 +1,147 @@
+# 发版流水线：Android APK（aarch64）+ iOS 模拟器 .app，tag 推送时创建 GitHub Release。
+# 说明：
+# - APP_DIR 目前指向 spike/hello（M0 spike 工程）；apps/mobile 落地后改为 apps/mobile 或用 dispatch 输入切换。
+# - Android 当前出 debug 签名 APK（可直接安装）；正式 release 签名（keystore secrets）按 07 在 M6 落地。
+# - iOS 只出模拟器 .app（免签名）；真机 TestFlight 需 Apple 证书，M6 处理。
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_dir:
+        description: "要构建的 Tauri 工程目录"
+        required: false
+        default: "spike/hello"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    env:
+      APP_DIR: ${{ github.event.inputs.app_dir || 'spike/hello' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ env.APP_DIR }}/src-tauri
+
+      - name: 定位 Android SDK / NDK（runner 预装）
+        run: |
+          SDK=/usr/local/lib/android/sdk
+          NDK_DIR=$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -1)
+          {
+            echo "ANDROID_HOME=$SDK"
+            echo "ANDROID_SDK_ROOT=$SDK"
+            echo "NDK_HOME=$NDK_DIR"
+            echo "ANDROID_NDK_HOME=$NDK_DIR"
+          } >> "$GITHUB_ENV"
+          echo "NDK: $NDK_DIR"
+
+      - name: 安装依赖
+        working-directory: ${{ env.APP_DIR }}
+        run: pnpm install --frozen-lockfile
+
+      - name: 构建 Android（aarch64, debug 可安装包）
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          pnpm exec tauri android init
+          pnpm exec tauri android build --debug --target aarch64
+
+      - name: 收集 APK
+        run: |
+          mkdir -p dist
+          VERSION="${GITHUB_REF_NAME#v}"
+          SRC=$(find "${APP_DIR}/src-tauri/gen/android/app/build/outputs/apk" -name '*.apk' | head -1)
+          cp "$SRC" "dist/ZenCodeMobile-${VERSION}-android-aarch64-debug.apk"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-latest
+    env:
+      APP_DIR: ${{ github.event.inputs.app_dir || 'spike/hello' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ env.APP_DIR }}/src-tauri
+
+      - name: 安装依赖
+        working-directory: ${{ env.APP_DIR }}
+        run: pnpm install --frozen-lockfile
+
+      - name: 构建 iOS 模拟器（免签名）
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          pnpm exec tauri ios init
+          pnpm exec tauri ios build --target aarch64-sim
+
+      - name: 收集 .app
+        run: |
+          mkdir -p dist
+          APP=$(find "${APP_DIR}/src-tauri/gen/apple/build" -type d -name '*.app' -path '*aarch64-sim*' | head -1)
+          [ -n "$APP" ] || APP=$(find "${APP_DIR}/src-tauri/gen/apple/build" -type d -name '*.app' | head -1)
+          [ -n "$APP" ] || { echo "no .app produced"; exit 1; }
+          cd "$(dirname "$APP")"
+          zip -qr "$GITHUB_WORKSPACE/dist/ZenCodeMobile-ios-simulator.zip" "$(basename "$APP")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-simulator
+          path: dist
+      - name: 发布 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

@@ -3,7 +3,7 @@
 
 ## 定位
 
-`ZCodeMobile` 是 ZenCode 手机远控的独立壳工程：Tauri 2（Android + iOS）薄壳，承载上游托管的 `/remote/v4` 页面。产品规则、状态 owner、里程碑与验收标准以 `docs/issues/mobile-remote-shell/00-mobile-remote-shell.md` 为准（R1–R11）；行为改动前先更新对应 spec / issue 文档。
+`ZenCodeMobile` 是 ZenCode 手机远控的独立壳工程：Tauri 2（Android + iOS）薄壳，承载上游托管的 `/remote/v4` 页面。产品规则、状态 owner、里程碑与验收标准以 `docs/issues/mobile-remote-shell/00-mobile-remote-shell.md` 为准（R1–R11）；行为改动前先更新对应 spec / issue 文档。
 
 ## 上游引用边界
 

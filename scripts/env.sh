@@ -1,5 +1,5 @@
 #!/bin/zsh
-# ZCodeMobile 构建环境。用途：source scripts/env.sh 后再执行 tauri / gradle 命令。
+# ZenCodeMobile 构建环境。用途：source scripts/env.sh 后再执行 tauri / gradle 命令。
 # 本文件是工具链位置的唯一事实来源（M0 文档 §工具链）；路径安装时可能调整，以本文件为准。
 
 # JDK 17（Temurin 17.0.21+2，tuna 镜像解压安装；AGP 9.x / Tauri Android 均要求 17+）
