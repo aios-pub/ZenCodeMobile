@@ -15,7 +15,7 @@
 3. 签名：本地 keystore 存放于仓库外，`key.properties` 加入 `.gitignore`；Android release 开启 minify 与 proguard；iOS 配置团队与证书。签名材料不进日志、不进文档。
 4. 构建：本地 `tauri android build`（APK，必要时 AAB）与 `tauri ios build`（TestFlight）。CI 使用 `tauri-apps/tauri-action`，视 GitHub 连通性决定是否在本里程碑内落地；未落地则记录构建命令与耗时。
 5. 下线遗留壳：功能对等后删除 `packages/android`；删除 `docs/mobile-remote-control-android.md`；清理文档与脚本中的引用。`docs/mobile-remote-control-app.md` 成为唯一事实文档。
-6. 合规与说明：相机 / 通知权限用途说明；凭据仅存于设备 Keychain / Keystore、不上传的说明；隐私政策链接（如有）。
+6. 合规与说明：相机 / 通知权限用途说明；凭据仅存于设备 Keychain / Keystore、不上传的说明；隐私政策链接（如有）。仓库协议为 Apache-2.0（与上游一致，2027-01-01 已落 LICENSE 与 package.json 字段）；M6 需生成打包组件的第三方声明（Tauri / wry / React / Rust crates 等）附在产物或 Release 页。
 7. 文档：`docs/mobile-remote-control-app.md` 补齐「构建与发布」章节；README 视情况增加下载入口（仅在产物可分发时）。
 
 ## 验收标准

@@ -26,3 +26,8 @@ See `scripts/env.sh` comments and the M0 doc. Short version: JDK 17, Android SDK
 Push a `v*` tag (or dispatch manually) — [`.github/workflows/release.yml`](.github/workflows/release.yml) builds an Android aarch64 APK and an iOS simulator `.app`, then publishes a GitHub Release.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/) in English.
+
+## License
+
+[Apache-2.0](./LICENSE), consistent with the upstream ZenCode/ZCode project. Third-party notices for bundled components are generated at the M6 release milestone.
+

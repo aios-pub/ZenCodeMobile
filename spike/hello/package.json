@@ -8,5 +8,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
-  }
+  },
+  "description": "M0 toolchain validation hello world",
+  "license": "Apache-2.0"
 }

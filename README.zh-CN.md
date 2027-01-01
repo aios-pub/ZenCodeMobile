@@ -26,3 +26,7 @@ scripts/env.sh                    构建环境变量（JDK 17 / ANDROID_HOME / N
 推送 `v*` tag（或手动触发）——[`.github/workflows/release.yml`](.github/workflows/release.yml) 构建 Android aarch64 APK 与 iOS 模拟器 `.app`，并发布 GitHub Release。
 
 提交信息用英文并遵循 [Conventional Commits](https://www.conventionalcommits.org/)。
+
+## 开源协议
+
+[Apache-2.0](./LICENSE)，与上游 ZenCode/ZCode 项目保持一致。打包组件的第三方声明在 M6 发版里程碑生成。
