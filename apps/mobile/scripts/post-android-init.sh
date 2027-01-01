@@ -72,7 +72,7 @@ with open(path) as f:
 insets_block = '''
     // targetSdk 35+ 强制 edge-to-edge：仅移除模板调用不够，WebView
     // 内容仍顶进状态栏（真机反馈 2027-01-01）。按系统栏 inset 打 padding 避让。
-    // 注：本注释不含模板调用字样，避免被第 2 步的按行删除误伤。'''
+    // 注：本注释不含模板调用字样，避免被第 2 步的按行删除误伤。
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
       findViewById<android.view.View>(android.R.id.content),
     ) { v, insets ->
