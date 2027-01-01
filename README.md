@@ -1,20 +1,28 @@
 # ZenCodeMobile
 
-ZenCode 手机远控独立壳工程：Tauri 2 薄壳（Android + iOS），承载上游托管的 `/remote/v4` 手机远控页面，提供扫码 / 粘贴 / deep link 直连、多账号保险箱与「账号 × 电脑」总览。
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-- 应用身份（2027-01-01 确认，统一 zencode）：applicationId / Bundle ID `dev.zencode.mobile`，产品名 `ZenCode`，deep link scheme `zencode://`。仓库目录与 GitHub 仓库同名 `ZenCodeMobile`，仅为代码托管命名。
-- 产品规则与迭代计划：[docs/issues/mobile-remote-shell/00-mobile-remote-shell.md](./docs/issues/mobile-remote-shell/00-mobile-remote-shell.md)
-- 上游 ZenCode 仓库：`../ZenCode`（本仓库独立存在，保持上游最小同步成本；跨仓库引用以本地相对链接标注）
+Standalone mobile shell for ZenCode phone remote control: a thin Tauri 2 app (Android + iOS) that hosts the upstream-hosted `/remote/v4` page, and adds QR / paste / deep-link direct connect, a multi-account credential vault, and an account × computer overview.
 
-## 布局
+- App identity (unified on zencode, confirmed 2027-01-01): applicationId / Bundle ID `dev.zencode.mobile`, product name `ZenCode`, deep-link scheme `zencode://`. The repo directory matches the GitHub repo name `ZenCodeMobile` (hosting name only).
+- Product rules & iteration plan: [docs/issues/mobile-remote-shell/00-mobile-remote-shell.md](./docs/issues/mobile-remote-shell/00-mobile-remote-shell.md) (Chinese, working documents)
+- Upstream ZenCode repo: `../ZenCode` on this machine (kept separate to minimize upstream sync cost; cross-repo references use local relative links)
+
+## Layout
 
 ```text
-docs/issues/mobile-remote-shell/  迭代计划（00 总览 + M0–M6）
-apps/                             壳应用（M1 起创建）
-spike/                            M0 工具链验证（hello world）
-scripts/env.sh                    构建环境变量（JDK 17 / ANDROID_HOME / NDK_HOME）
+docs/issues/mobile-remote-shell/  iteration plan (00 overview + M0–M6)
+apps/                             shell app (created in M1)
+spike/                            M0 toolchain validation (hello world)
+scripts/env.sh                    build env vars (JDK 17 / ANDROID_HOME / NDK_HOME)
 ```
 
-## 环境要求
+## Requirements
 
-见 `scripts/env.sh` 注释与 M0 文档。简版：JDK 17、Android SDK（platform-tools / platforms / build-tools / NDK）、Rust（Android + iOS targets）、Xcode（iOS 侧）。
+See `scripts/env.sh` comments and the M0 doc. Short version: JDK 17, Android SDK (platform-tools / platforms / build-tools / NDK), Rust (Android + iOS targets), Xcode (iOS side).
+
+## Release
+
+Push a `v*` tag (or dispatch manually) — [`.github/workflows/release.yml`](.github/workflows/release.yml) builds an Android aarch64 APK and an iOS simulator `.app`, then publishes a GitHub Release.
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/) in English.

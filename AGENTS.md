@@ -18,6 +18,7 @@
 - 真机验收项未执行时保持未勾选并标注原因，不以模拟器通过冒充真机结果。
 - 修复 bug 时用中文注释说明原因和依据；发现设计缺陷先与用户对齐，不加兜底分支。
 - 凭据（JWT、access token、keystore）不进日志、不进文档、不进提交。`key.properties` 与 keystore 必须在 `.gitignore` 内。
+- 提交信息用英文、遵循 Conventional Commits（`feat/fix/docs/chore/ci/refactor(scope): summary`）；README 双语（英文主文档 + README.zh-CN.md），spec / issue 工作文档保持中文。
 
 ## 命令
 
