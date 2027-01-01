@@ -1,54 +1,116 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { scan, Format, type Scanned } from "@tauri-apps/plugin-barcode-scanner";
 import "./App.css";
 
-// M1 启动页：唯一入口「打开远控」。R7 白名单解析在 Rust 侧（resolve_remote_url），
-// 解析通过后由前端导航到官方托管页面；登录、配对、bridge 全部由页面自行完成。
+// M1/M2 启动页。R7 白名单解析在 Rust 侧（resolve_remote_url）；
+// 扫码与粘贴最终都走同一 resolver。导航用单 webview location（M0 Spike (a)）。
 const DEFAULT_REMOTE_URL = "https://zcode.z.ai/remote/v4";
 
-type Phase = "idle" | "opening" | "error";
+type Phase = "idle" | "opening" | "scanning" | "error";
 
 function App() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [errorText, setErrorText] = useState("");
+  const [pasteInput, setPasteInput] = useState("");
+
+  // 返回 true = 已发起导航；false = 解析失败（已设置错误文案）
+  async function navigateResolved(raw: string): Promise<boolean> {
+    try {
+      const resolved = await invoke<string>("resolve_remote_url", { raw });
+      window.location.href = resolved;
+      return true;
+    } catch (e) {
+      setErrorText(errorCopy(String(e)));
+      return false;
+    }
+  }
 
   async function openRemote() {
     setPhase("opening");
-    setErrorText("");
+    if (await navigateResolved(DEFAULT_REMOTE_URL)) return;
+    setPhase("error");
+  }
+
+  async function startScan() {
+    setPhase("scanning");
+    let scanned: Scanned;
     try {
-      const resolved = await invoke<string>("resolve_remote_url", {
-        raw: DEFAULT_REMOTE_URL,
-      });
-      // 单 webview 导航（M0 Spike (a)：Android 无法创建第二个窗口）。
-      // 导航后启动页在 WebView 历史里：iOS 侧边手势可返回；Android 返回键退出 App（M5 再拦截）。
-      window.location.href = resolved;
+      scanned = await scan({ formats: [Format.QRCode] });
     } catch (e) {
+      if (String(e).toLowerCase().includes("cancel")) {
+        setPhase("idle");
+        return;
+      }
       setPhase("error");
-      setErrorText(errorCopy(String(e)));
+      setErrorText(scanErrorCopy(String(e)));
+      return;
     }
+    if (!scanned?.content) {
+      setPhase("idle");
+      return;
+    }
+    if (await navigateResolved(scanned.content)) return;
+    setPhase("error");
+  }
+
+  async function openPasted() {
+    const raw = pasteInput.trim();
+    if (!raw) return;
+    setPhase("opening");
+    if (await navigateResolved(raw)) return;
+    setPhase("error");
   }
 
   return (
     <main className="launcher">
       <img className="logo" src="/zencode-icon.png" alt="ZenCode" />
       <h1 className="title">ZenCode 远程控制</h1>
-      <p className="subtitle">在电脑端登录 ZenCode 并打开远程控制，然后在手机上连接它。</p>
+      <p className="subtitle">扫码连接电脑端已打开的远程控制，或登录后从设备列表选择。</p>
 
       {phase === "error" ? (
         <div className="panel error">
           <p>{errorText}</p>
-          <button className="primary" onClick={() => setPhase("idle")}>
-            重试
+          <button className="ghost" onClick={() => setPhase("idle")}>
+            返回重试
           </button>
+        </div>
+      ) : phase === "scanning" ? (
+        <div className="panel">
+          <p>正在启动相机…</p>
         </div>
       ) : phase === "opening" ? (
         <div className="panel">
           <p>正在打开远程控制…</p>
         </div>
       ) : (
-        <button className="primary" onClick={openRemote}>
-          打开远程控制
-        </button>
+        <>
+          <button className="primary" onClick={startScan}>
+            扫码连接
+          </button>
+          <button className="secondary" onClick={openRemote}>
+            打开远程控制（设备列表）
+          </button>
+          <div className="paste-row">
+            <input
+              className="paste-input"
+              type="text"
+              placeholder="或粘贴远控链接 https://zcode.z.ai/remote/v4?…"
+              value={pasteInput}
+              onChange={(e) => setPasteInput(e.target.value)}
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+            <button
+              className="ghost"
+              onClick={openPasted}
+              disabled={pasteInput.trim().length === 0}
+            >
+              打开
+            </button>
+          </div>
+        </>
       )}
 
       <p className="hint">需要与电脑端登录同一账号（Z.AI 或 BigModel）。</p>
@@ -58,9 +120,18 @@ function App() {
 
 function errorCopy(code: string): string {
   if (code.includes("EMPTY_INPUT")) return "链接为空。";
+  if (code.includes("LEGACY_REMOTE_URL"))
+    return "这是旧版远控链接。请在电脑端重新打开远程控制弹窗，扫码或复制新链接。";
   if (code.includes("NOT_REMOTE_URL"))
-    return "这不是 ZenCode 远控链接。请在电脑端打开远程控制后，用扫码或复制链接进入。";
+    return "这不是 ZenCode 远控链接。请在电脑端打开远程控制后扫码或复制链接。";
   return "打开失败，请重试。";
+}
+
+function scanErrorCopy(detail: string): string {
+  const lower = detail.toLowerCase();
+  if (lower.includes("permission") || lower.includes("camera"))
+    return "需要相机权限才能扫码。请在系统设置中允许 ZenCode 使用相机，或改用粘贴链接。";
+  return "扫码失败，请重试或改用粘贴链接。";
 }
 
 export default App;

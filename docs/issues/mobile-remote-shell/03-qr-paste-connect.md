@@ -44,3 +44,11 @@
 ## Comments
 
 - 2027-01-01：建立。v0.1 = M1 + M2。
+- 2027-01-01 实现（版本 0.2.0，tag `v0.2.0-alpha`）：
+  - 扫码：`tauri-plugin-barcode-scanner` 2.5.3（仅 QR Code），capability 放行 `allow-scan`/`allow-cancel`；插件 crate 是 `#![cfg(mobile)]`，注册行需 `#[cfg(mobile)]` 门控（桌面 target 是空库，`cargo check`/单测才不炸）。
+  - 启动页三入口：扫码连接（主）、打开远程控制（设备列表）、粘贴链接（同一 resolver）；相机权限拒绝 / 无相机时给出改用粘贴的引导文案。
+  - 旧链接差异化：`LEGACY_REMOTE_URL`（`/remote`、`/remote/v3`、`/cn/remote`）与 `NOT_REMOTE_URL` 分开文案，resolver 单测 8 项全绿、clippy -D warnings 干净。
+  - 模拟器验证（API 35，截图 + CDP 取证）：粘贴 `https://zcode.z.ai/remote/v4` → resolver 自动补 `app_version=4.2.0` → 壳内渲染登录门禁；模拟器无相机，`scan()` 失败路径正确显示「扫码失败，请重试或改用粘贴链接」。
+  - 诊断技巧：键盘弹出后 WebView 视口重排（adjustResize），固定坐标 `input tap` 会点错元素——CDP 直接驱动 DOM 最可靠。
+  - **待真机（用户）**：相机扫码 → 5s 直连目标电脑；未登录扫码 → 登录后自动回到目标；相机权限拒绝的系统引导。
+  - 版本备注：00 里程碑表写的是 M2 → v0.1；实际 M1 提前占了 v0.1.0-alpha，M2 用 v0.2.0-alpha，语义递进不受影响。

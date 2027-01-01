@@ -50,6 +50,16 @@ fn resolve_remote_url(raw: String) -> Result<String, String> {
         }
     }
 
+    // 旧版入口（V1 /remote、v3、cn 区跳转页）：给用户与「无关链接」不同的提示（03）
+    if host == "zcode.z.ai"
+        && (path == "/remote"
+            || path == "/remote/"
+            || path == "/remote/v3"
+            || path.starts_with("/cn/remote"))
+    {
+        return Err("LEGACY_REMOTE_URL".into());
+    }
+
     let _ = (https, host, path);
     Err("NOT_REMOTE_URL".into())
 }
@@ -112,7 +122,15 @@ fn is_debug_allowed(url: &url::Url, https: bool, host: &str, path: &str) -> bool
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    // 扫码插件只在移动 target 存在（crate 是 #![cfg(mobile)]，桌面为空库）。
+    // mut 仅在 mobile 下被使用；桌面 target 该块被裁掉，定向 allow 而非全局。
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default();
+    #[cfg(mobile)]
+    {
+        builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    }
+    builder
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![resolve_remote_url])
         .run(tauri::generate_context!())
@@ -156,16 +174,32 @@ mod tests {
     }
 
     #[test]
-    fn legacy_paths_are_rejected() {
+    fn legacy_paths_get_the_legacy_error() {
         for raw in [
             "https://zcode.z.ai/remote",
             "https://zcode.z.ai/remote/v3",
             "https://zcode.z.ai/cn/remote/v4",
+        ] {
+            assert_eq!(
+                resolve_remote_url(raw.to_string()).unwrap_err(),
+                "LEGACY_REMOTE_URL",
+                "legacy copy for: {raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn foreign_links_are_rejected_as_not_remote() {
+        for raw in [
             "https://evil.com/remote/v4",
             "http://zcode.z.ai/remote/v4",
             "file:///remote/v4",
         ] {
-            assert!(resolve_remote_url(raw.to_string()).is_err(), "should reject: {raw}");
+            assert_eq!(
+                resolve_remote_url(raw.to_string()).unwrap_err(),
+                "NOT_REMOTE_URL",
+                "generic rejection for: {raw}"
+            );
         }
     }
 
