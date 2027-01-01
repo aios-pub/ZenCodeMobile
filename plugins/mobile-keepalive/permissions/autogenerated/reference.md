@@ -7,6 +7,7 @@
 
 - `allow-keepalive-start`
 - `allow-keepalive-stop`
+- `allow-request-notification-permission`
 
 ## Permission Table
 
@@ -65,6 +66,32 @@ Enables the keepalive_stop command without any pre-configured scope.
 <td>
 
 Denies the keepalive_stop command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`mobile-keepalive:allow-request-notification-permission`
+
+</td>
+<td>
+
+Enables the request_notification_permission command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`mobile-keepalive:deny-request-notification-permission`
+
+</td>
+<td>
+
+Denies the request_notification_permission command without any pre-configured scope.
 
 </td>
 </tr>

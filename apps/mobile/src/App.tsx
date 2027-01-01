@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { scan, Format, type Scanned } from "@tauri-apps/plugin-barcode-scanner";
 import "./App.css";
 
@@ -43,6 +44,18 @@ type ScanPlanView = {
 
 type Phase = "idle" | "opening" | "scanning" | "error";
 
+// Android 13+ 通知运行时授权：整个会话只申请一次（拒绝后静默，服务仍工作）
+let notificationPermissionRequested = false;
+async function requestNotificationPermissionOnce() {
+  if (notificationPermissionRequested) return;
+  notificationPermissionRequested = true;
+  try {
+    await invoke("plugin:mobile-keepalive|request_notification_permission");
+  } catch (e) {
+    console.warn("notification permission request failed", e);
+  }
+}
+
 function App() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [errorText, setErrorText] = useState("");
@@ -76,6 +89,32 @@ function App() {
   }, [refreshVault]);
 
   useEffect(() => {
+    // M5 deep link：归属判定未命中 / 需重登时，Rust 侧回启动页并推送状态
+    const unlisten = listen("deep-link-status", (event) => {
+      const plan = event.payload as ScanPlanView;
+      try {
+        localStorage.setItem("last-deeplink-status", JSON.stringify(plan));
+      } catch (storageError) {
+        console.warn(storageError);
+      }
+      if (plan.status === "unknown_account") {
+        setPhase("idle");
+        setPhase("error");
+        setErrorText("扫码的电脑不属于已添加的账号。请先添加它的账号，再重新扫码。");
+      } else if (plan.status === "reauth") {
+        setPhase("idle");
+        setPhase("error");
+        setErrorText("有账号需要重新登录才能确认扫码归属。");
+      } else {
+        setPhase("idle");
+      }
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
     fetchOverview();
   }, [fetchOverview]);
 
@@ -102,6 +141,7 @@ function App() {
   }
 
   async function startKeepalive() {
+    await requestNotificationPermissionOnce();
     try {
       await invoke("plugin:mobile-keepalive|keepalive_start");
     } catch (e) {

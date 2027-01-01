@@ -163,8 +163,41 @@ fn vault_view(store: &VaultStore) -> VaultView {
     }
 }
 
-fn load_store(webview: &impl Manager<tauri::Wry>) -> Result<VaultStore, String> {
-    VaultStore::load(webview)
+/// 保险箱文件路径缓存：`app_data_dir()` 在非命令上下文（deep link 线程）不可用，
+/// Android 下兜底到固定沙箱路径（appId 已在 M6 前定稿 dev.zencode.mobile）。
+struct VaultPath(Mutex<Option<std::path::PathBuf>>);
+
+fn vault_path(app: &impl Manager<tauri::Wry>) -> Result<std::path::PathBuf, String> {
+    {
+        let state = app.state::<VaultPath>();
+        let cached = state.0.lock().unwrap();
+        if let Some(p) = cached.as_ref() {
+            return Ok(p.clone());
+        }
+    }
+    let resolved = match app.path().app_data_dir() {
+        Ok(dir) if !dir.as_os_str().is_empty() => Some(dir.join("vault.json")),
+        _ => None,
+    };
+    let path = resolved.unwrap_or_else(|| {
+        #[cfg(target_os = "android")]
+        {
+            std::path::PathBuf::from("/data/data/dev.zencode.mobile/vault.json")
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            std::path::PathBuf::from("vault.json")
+        }
+    });
+    {
+        let state = app.state::<VaultPath>();
+        *state.0.lock().unwrap() = Some(path.clone());
+    }
+    Ok(path)
+}
+
+fn load_store_at(app: &impl Manager<tauri::Wry>) -> Result<VaultStore, String> {
+    VaultStore::load_at(vault_path(app)?)
 }
 
 /// 远控页捕获回调（remote-vault-bridge capability 仅放行此命令，R6）。
@@ -173,20 +206,20 @@ fn vault_capture(
     webview: tauri::WebviewWindow,
     snapshot: BTreeMap<String, String>,
 ) -> Result<VaultView, String> {
-    let mut store = load_store(&webview)?;
+    let mut store = load_store_at(&webview)?;
     store.upsert_from_snapshot(&snapshot)?;
     Ok(vault_view(&store))
 }
 
 #[tauri::command]
 fn vault_list(webview: tauri::WebviewWindow) -> Result<VaultView, String> {
-    let store = load_store(&webview)?;
+    let store = load_store_at(&webview)?;
     Ok(vault_view(&store))
 }
 
 #[tauri::command]
 fn vault_remove(webview: tauri::WebviewWindow, id: String) -> Result<VaultView, String> {
-    let mut store = load_store(&webview)?;
+    let mut store = load_store_at(&webview)?;
     store.remove(&id)?;
     Ok(vault_view(&store))
 }
@@ -194,7 +227,7 @@ fn vault_remove(webview: tauri::WebviewWindow, id: String) -> Result<VaultView, 
 /// 切换账号：置 pending Apply → 导航到远控页 → on_page_load 应用槽位 → 二次导航（00 图 2）。
 #[tauri::command]
 fn connect_account(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
-    let store = load_store(&window)?;
+    let store = load_store_at(&window)?;
     if !store.vault.accounts.contains_key(&id) {
         return Err("ACCOUNT_NOT_FOUND".into());
     }
@@ -253,7 +286,7 @@ struct AccountOverview {
 
 #[tauri::command]
 async fn overview_fetch(webview: tauri::WebviewWindow) -> Result<Vec<AccountOverview>, String> {
-    let store = load_store(&webview)?;
+    let store = load_store_at(&webview)?;
     let client = reqwest::Client::new();
     let mut out = Vec::new();
     for account in store.vault.accounts.values() {
@@ -308,6 +341,11 @@ async fn plan_scan_target(
     webview: tauri::WebviewWindow,
     raw: String,
 ) -> Result<ScanPlanView, String> {
+    plan_for_raw(webview.app_handle().clone(), raw).await
+}
+
+/// 归属判定公共实现：扫码与 deep link 共用（00 图 3）。
+async fn plan_for_raw(app: tauri::AppHandle, raw: String) -> Result<ScanPlanView, String> {
     let resolved = resolve_remote_url(raw)?;
     let parsed = url::Url::parse(&resolved).map_err(|e| e.to_string())?;
     let sid = parsed
@@ -322,7 +360,7 @@ async fn plan_scan_target(
             url: Some(resolved),
         });
     };
-    let store = load_store(&webview)?;
+    let store = load_store_at(&app)?;
     let client = reqwest::Client::new();
     let mut lists = Vec::new();
     for account in store.vault.accounts.values() {
@@ -400,6 +438,45 @@ fn connect_device(
     window.navigate(url).map_err(|e| e.to_string())
 }
 
+// ---------- M5：deep link（zencode://）----------
+
+/// deep link 处理：归属判定 → 命中即切槽位直连；未命中/异常则回启动页并向前端发状态事件。
+#[cfg_attr(not(mobile), allow(dead_code))]
+fn handle_deep_link(app: tauri::AppHandle, url: tauri::Url) {
+    use tauri::Emitter;
+    let raw = url.to_string();
+    tauri::async_runtime::spawn(async move {
+        let plan = plan_for_raw(app.clone(), raw)
+            .await
+            .unwrap_or(ScanPlanView {
+                status: "error".into(),
+                account_id: None,
+                url: None,
+            });
+        let _ = app.emit("deep-link-status", &plan);
+        if matches!(plan.status.as_str(), "connect" | "offline") {
+            if let (Some(id), Some(target)) = (plan.account_id.clone(), plan.url.clone()) {
+                let checked = resolve_remote_url(target).unwrap_or_else(|_| {
+                    plan.url.clone().unwrap_or_else(|| REMOTE_BASE_URL.to_string())
+                });
+                app.state::<PendingNav>().set_apply(id, checked);
+                if let Some(window) = app.get_webview_window("main")
+                    && let Ok(u) = REMOTE_BASE_URL.parse::<tauri::Url>() {
+                        let _ = window.navigate(u);
+                    }
+            }
+        } else {
+            // 未命中 / 需重登 / open_list：回启动页（launcher 能显示状态与账号列表）
+            if let Some(window) = app.get_webview_window("main")
+                && !window.url().is_ok_and(|u| u.as_str().starts_with("http://tauri.localhost")
+                    || u.as_str().starts_with("tauri://localhost"))
+                    && let Ok(u) = "tauri://localhost/".parse::<tauri::Url>() {
+                        let _ = window.navigate(u);
+                    }
+        }
+    });
+}
+
 /// 导航意图状态机（00 图 2 / 图 3 的壳侧实现）。
 struct PendingNav(Mutex<Option<Pending>>);
 
@@ -448,12 +525,45 @@ pub fn run() {
     {
         builder = builder
             .plugin(tauri_plugin_barcode_scanner::init())
-            .plugin(tauri_plugin_mobile_keepalive::init());
+            .plugin(tauri_plugin_mobile_keepalive::init())
+            .plugin(tauri_plugin_deep_link::init());
     }
 
     builder
+        .setup(|_app| {
+            // M5 deep link：运行时接收 + 冷启动 pending（启动页就绪后 3 秒处理）
+            #[cfg(mobile)]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let app = &mut *_app;
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    for url in event.urls() {
+                        handle_deep_link(handle.clone(), url.clone());
+                    }
+                });
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    // 冷启动 3 秒 + webview 就绪重试：window 未创建时 deep link 只能降级
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    if let Ok(Some(urls)) = handle.deep_link().get_current() {
+                        for url in urls {
+                            for attempt in 0..3 {
+                                if handle.get_webview_window("main").is_some() {
+                                    handle_deep_link(handle.clone(), url.clone());
+                                    break;
+                                }
+                                std::thread::sleep(std::time::Duration::from_secs(2 * (attempt + 1)));
+                            }
+                        }
+                    }
+                });
+            }
+            Ok(())
+        })
         .plugin(tauri_plugin_opener::init())
         .manage(PendingNav(Mutex::new(None)))
+        .manage(VaultPath(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             resolve_remote_url,
             vault_capture,
@@ -477,7 +587,7 @@ pub fn run() {
                 let pending_taken = pending.take();
                 match pending_taken {
                     Some(Pending::Apply { id, target_url }) => {
-                        let store = match VaultStore::load(app) {
+                        let store = match load_store_at(app) {
                             Ok(s) => s,
                             Err(_) => return,
                         };

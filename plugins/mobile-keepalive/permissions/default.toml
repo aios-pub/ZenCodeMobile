@@ -6,4 +6,8 @@ description = """
 应用退出由系统/服务自回收，无需 stop。
 """
 
-permissions = ["allow-keepalive-start", "allow-keepalive-stop"]
+permissions = [
+  "allow-keepalive-start",
+  "allow-keepalive-stop",
+  "allow-request-notification-permission",
+]

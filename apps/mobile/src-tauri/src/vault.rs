@@ -50,13 +50,9 @@ pub struct VaultStore {
 }
 
 impl VaultStore {
-    /// 惰性定位 app_data_dir（M0 教训：setup/Resumed 阶段不可用，命令期才取）。
-    pub fn load(app: &impl tauri::Manager<tauri::Wry>) -> Result<Self, String> {
-        let dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| format!("app_data_dir unavailable: {e}"))?;
-        let path = dir.join("vault.json");
+    /// 从指定路径加载（路径解析归调用方：命令期用 path resolver，
+    /// deep link 线程用缓存/固定沙箱路径——见 lib.rs vault_path）。
+    pub fn load_at(path: PathBuf) -> Result<Self, String> {
         let vault = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str::<Vault>(&raw).ok())

@@ -38,6 +38,15 @@
 
 4–6 人日（含可选项上限）。
 
+## 进度记录二（2027-01-01，任务 3 deep link + 返回键 + 通知权限，版本 0.6.0-alpha，tag `v0.6.0-alpha`）
+
+- **deep link**：`tauri-plugin-deep-link` 2.6.3。三个坑：① 配置结构是 domains 数组（`mobile: [{scheme:["zencode"], host:"remote"}]`、`desktop: []`），旧文档的 `mobile.schemes` 形状会解析失败；② Android intent filter **必须静态声明**（tauri.conf schemes 只生成 iOS CFBundleURLTypes），由 `post-android-init.sh` 向 gen manifest 的 MainActivity 注入（幂等）；③ 冷启动 API 是 `get_current()`（返回 `Option<Vec<Url>>`），运行时走 `on_open_url`。处理：`plan_for_raw` 归属判定（与扫码共用）→ Connect/Offline 切槽位直连，其余回启动页并 emit `deep-link-status`（前端 listen 显示引导文案）。
+- **返回键**：根因是模板 `TauriActivity` 覆写 `handleBackNavigation = false`（覆盖了 WryActivity 的 webview-goBack 语义）。post-android-init 注入 `override val handleBackNavigation: Boolean = true` —— 远控页按返回 goBack 回启动页，启动页按返回 finish（Tauri 官方机制）。模拟器实测：back 后 App 存活且显示启动页。
+- **通知运行时授权**：keepalive 插件新增 `request_notification_permission` 命令（@Permission 注解 + @PermissionCallback），前端首次保活前调用一次。模拟器验证：`pm grant` 后通知正常显示。
+- **关键根因修复——保险箱路径缓存**：`app_data_dir()` 仅在命令上下文可用；deep link 处理线程里失败导致归属判定 Err 回启动页（三次 deep link 回启动页的最终根因）。改为 `VaultPath` managed 缓存 + Android 固定沙箱路径兜底 `/data/data/dev.zencode.mobile/vault.json`（appId 已定稿）。诊断手段：deep-link-status 持久化到 localStorage 供 CDP 读取。
+- **模拟器验证（截图）**：热启动 deep link（正确转义 `&`——adb shell 会把未转义 `&` 截断 URL，此前两轮"失败"皆此因）→ Intent 送达运行实例 → 归属命中 fake-relay → 槽位应用（jwtSet=true）→ 直连导航带完整 sid/mid；返回键 → 启动页。
+- **待真机（用户）**：真实相机扫码；deep link 真机（桌面二维码配合）；iOS 侧全部项。
+
 ## 进度记录（2027-01-01，任务 1–2 提前落地）
 
 M1/M2 真机使用后用户要求"已建立的连接切后台不重连"，故任务 1（前台服务）+ 任务 2（生命周期接线）提前实现：

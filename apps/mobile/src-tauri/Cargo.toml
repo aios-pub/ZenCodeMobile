@@ -1,6 +1,6 @@
 [package]
 name = "mobile"
-version = "0.5.0-alpha"
+version = "0.6.0-alpha"
 description = "ZenCode mobile remote-control shell"
 authors = ["Jing.Li"]
 edition = "2024"
@@ -26,6 +26,7 @@ serde_json = "1"
 url = "2"
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tauri-plugin-deep-link = "2"
 tauri-plugin-mobile-keepalive = { path = "../../../plugins/mobile-keepalive" }
 
 

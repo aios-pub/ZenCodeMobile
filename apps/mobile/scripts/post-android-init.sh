@@ -34,6 +34,50 @@ for dir in "$SRC"/mipmap-*dpi; do
 done
 echo "synced $count launcher icon files"
 
+# --- 1.5) 返回键接管：TauriActivity 把 WryActivity.handleBackNavigation 关掉了，
+# 模板行为导致按返回直接退出 App。打开后 = webview 可后退则 goBack（远控页 → 启动页），
+# 不可后退（已在启动页）则 finish。
+MAIN="$GEN/app/src/main/java/dev/zencode/mobile/MainActivity.kt"
+if ! grep -q 'handleBackNavigation' "$MAIN"; then
+  perl -i -pe 's/(class MainActivity : TauriActivity\(\) \{)/$1\n  override val handleBackNavigation: Boolean = true/' "$MAIN"
+  echo "enabled handleBackNavigation in MainActivity"
+else
+  echo "handleBackNavigation already present"
+fi
+
+# --- 1.7) deep link intent-filter：tauri-plugin-deep-link 在 Android 需要静态声明
+# （tauri.conf 的 schemes 仅生成 iOS CFBundleURLTypes）。host 限定 remote。
+MANIFEST="$GEN/app/src/main/AndroidManifest.xml"
+if ! grep -q 'android:scheme="zencode"' "$MANIFEST"; then
+  python3 - "$MANIFEST" <<'PYEOF'
+import re
+import sys
+path = sys.argv[1]
+with open(path) as f:
+    manifest = f.read()
+intent_filter = (
+    "\n            <intent-filter>"
+    "\n                <action android:name=\"android.intent.action.VIEW\" />"
+    "\n                <category android:name=\"android.intent.category.DEFAULT\" />"
+    "\n                <category android:name=\"android.intent.category.BROWSABLE\" />"
+    "\n                <data"
+    "\n                    android:host=\"remote\""
+    "\n                    android:scheme=\"zencode\" />"
+    "\n            </intent-filter>"
+)
+# 在 MainActivity 的 <activity …> 开标签结束处插入（属性值内无 “>”，[^>] 安全）
+pattern = r'(<activity\b[^>]*android:name="\.MainActivity"[^>]*>)'
+manifest, n = re.subn(pattern, lambda m: m.group(1) + intent_filter, manifest, count=1)
+if n != 1:
+    sys.exit("MainActivity activity tag not found")
+with open(path, "w") as f:
+    f.write(manifest)
+print("zencode deep link intent-filter added")
+PYEOF
+else
+  echo "zencode intent-filter already present"
+fi
+
 # --- 2) 移除 enableEdgeToEdge（模板行为，导致状态栏遮挡内容）---
 # 用 perl 而非 sed -i：macOS 与 GNU/Linux 的 sed -i 语法不兼容（CI runner 是 GNU sed）。
 MAIN="$GEN/app/src/main/java/dev/zencode/mobile/MainActivity.kt"

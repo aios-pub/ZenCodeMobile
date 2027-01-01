@@ -17,6 +17,7 @@
     "allow-add-account",
     "allow-connect-device",
     "allow-overview-fetch",
-    "allow-plan-scan-target"
+    "allow-plan-scan-target",
+    "deep-link:default"
   ]
 }

@@ -319,10 +319,22 @@
           "markdownDescription": "Denies the keepalive_stop command without any pre-configured scope."
         },
         {
-          "description": "保活前台服务的启停权限。启动页在导航进远控页之前调用 start，\n应用退出由系统/服务自回收，无需 stop。\n\n#### This default permission set includes:\n\n- `allow-keepalive-start`\n- `allow-keepalive-stop`",
+          "description": "Enables the request_notification_permission command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-request-notification-permission",
+          "markdownDescription": "Enables the request_notification_permission command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the request_notification_permission command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-request-notification-permission",
+          "markdownDescription": "Denies the request_notification_permission command without any pre-configured scope."
+        },
+        {
+          "description": "保活前台服务的启停权限。启动页在导航进远控页之前调用 start，\n应用退出由系统/服务自回收，无需 stop。\n\n#### This default permission set includes:\n\n- `allow-keepalive-start`\n- `allow-keepalive-stop`\n- `allow-request-notification-permission`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "保活前台服务的启停权限。启动页在导航进远控页之前调用 start，\n应用退出由系统/服务自回收，无需 stop。\n\n#### This default permission set includes:\n\n- `allow-keepalive-start`\n- `allow-keepalive-stop`"
+          "markdownDescription": "保活前台服务的启停权限。启动页在导航进远控页之前调用 start，\n应用退出由系统/服务自回收，无需 stop。\n\n#### This default permission set includes:\n\n- `allow-keepalive-start`\n- `allow-keepalive-stop`\n- `allow-request-notification-permission`"
         }
       ]
     }
