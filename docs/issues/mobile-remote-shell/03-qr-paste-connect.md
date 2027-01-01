@@ -89,3 +89,14 @@
   - 扫码空内容从静默 idle 改为显式错误；归属判定阶段独立文案「正在判定账号归属…」与「正在打开远程控制…」区分。
 - **门禁**：`cargo test` 20 通过；`clippy -D warnings` 通过；`tsc --noEmit` 通过。
 - **待真机（用户）**：重扫码复验。结果分派：报「页面没有跳转」→ Rust 导航未生效（查 wry navigate）；报归属详情 → 按具体账号/错误码继续；取景页不关闭 → zxing 解码问题（另查相机兼容）。
+
+## 真机反馈修复：扫码后回到启动页（无错误面板）的分叉探针（2027-01-01，v0.7.3-alpha）
+
+- **现象**：v0.7.2-alpha 真机扫码后直接回启动页，无任何错误面板。
+- **推断**：v0.7.2 已让 unknown/reauth/relay 错误/导航未发生全部可见，仍静默回首页 → 只剩两条静默出口：①取消分支（`reject("cancelled")` → 静默 idle）——但用户并未按返回；②**解码从未触发**，取景页关闭后 JS 什么都没收到（此前 `!scanned?.content` 静默 idle 已在 0.7.2 可见化，若走到这说明 resolve 本身没到 JS）。
+- **修复（探针，R8 安全：sid 前 8 位、无 name/token）**：
+  - `ScannerBridgeActivity`：`barcodeResult` 触发时 Toast「已识别二维码」——解码触发的可见证据。
+  - `App.tsx`：扫码 resolve 后状态文案「已识别，正在处理…」+ 启动页常驻脚注 `lastScan`（已取消 / 已识别（host+path+sid 前缀） / 归属判定 = status+errors），`console.log("[scan] …")` 同步进 logcat（CDP 不可用的 release 包的日志通道）。
+- **真机结果分派表**：见脚注文案——「已取消」= cancel 分支被意外触发（查插件 reject 路径）；无脚注更新 = resolve 没到 JS（查 paused WebView 的 evaluateJavascript）；「已识别 + 归属判定 = …」按 errors 继续；Toast 从未出现 = zxing 解码问题（查该机型 Camera1 兼容）。
+- **门禁**：`tsc --noEmit` 通过（本轮无 Rust 改动）。
+- **待真机（用户）**：重扫码并回报脚注文案与是否见过「已识别二维码」Toast。

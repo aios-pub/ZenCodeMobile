@@ -24,6 +24,9 @@ class ScannerBridgeActivity : AppCompatActivity() {
             override fun barcodeResult(result: BarcodeResult) {
                 val text = result.text ?: return
                 barcodeView.pauseAndWait()
+                // 真机定位（2027-01-01）：「解码是否触发」是关键分叉点——
+                // Toast 是可见证据；若用户扫码后从未见过此提示，说明 zxing 解码未发生
+                android.widget.Toast.makeText(this@ScannerBridgeActivity, "已识别二维码", android.widget.Toast.LENGTH_SHORT).show()
                 MobileScannerPlugin.emitResult(text)
                 finish()
             }

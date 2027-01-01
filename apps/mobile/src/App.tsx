@@ -49,6 +49,17 @@ type Phase = "idle" | "opening" | "scanning" | "error";
 // （真机"扫码后无响应"的唯一静默路径），显式落错误面板定位（2027-01-01）。
 let watchdogTimer: number | undefined;
 
+// 真机定位（2027-01-01，R8 安全：不含 token；name 参数丢弃；sid 只取前 8 位）
+function scanDebugPrefix(content: string): string {
+  try {
+    const u = new URL(content);
+    const sid = u.searchParams.get("sid") || "";
+    return `${u.host}${u.pathname}${sid ? ` sid=${sid.slice(0, 8)}…` : ""}`;
+  } catch {
+    return content.slice(0, 40);
+  }
+}
+
 // Android 13+ 通知运行时授权：整个会话只申请一次（拒绝后静默，服务仍工作）
 let notificationPermissionRequested = false;
 async function requestNotificationPermissionOnce() {
@@ -85,6 +96,8 @@ function App() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [errorText, setErrorText] = useState("");
   const [statusText, setStatusText] = useState("正在打开远程控制…");
+  // 启动页常驻脚注：上次扫码走到了哪一步（真机定位用，替代静默）
+  const [lastScan, setLastScan] = useState("");
   const [pasteInput, setPasteInput] = useState("");
   const [vault, setVault] = useState<VaultView>({ accounts: [], current: null });
   const [overview, setOverview] = useState<AccountOverview[] | null>(null);
@@ -248,6 +261,7 @@ function App() {
     } catch (e) {
       const detail = errText(e);
       if (detail.toLowerCase().includes("cancel")) {
+        setLastScan("上次扫码：已取消");
         setPhase("idle");
         return;
       }
@@ -261,6 +275,11 @@ function App() {
       setErrorText("扫码返回了空内容，请重试。");
       return;
     }
+    const prefix = scanDebugPrefix(scanned.content);
+    console.log(`[scan] resolved: ${prefix}`);
+    setLastScan(`上次扫码：已识别（${prefix}）`);
+    setStatusText("已识别，正在处理…");
+    setPhase("opening");
     await handleScannedContent(scanned.content);
   }
 
@@ -276,6 +295,8 @@ function App() {
     setStatusText("正在判定账号归属…");
     try {
       const plan = await invoke<ScanPlanView>("plan_scan_target", { raw: content });
+      console.log(`[scan] plan: ${plan.status}${plan.errors.length ? ` errors=${plan.errors.join(";")}` : ""}`);
+      setLastScan(`上次扫码：归属判定 = ${plan.status}${plan.errors.length ? `（${plan.errors.join("；").slice(0, 80)}）` : ""}`);
       const detail = plan.errors.join("；").slice(0, 120);
       switch (plan.status) {
         case "connect":
@@ -497,6 +518,9 @@ function App() {
         </>
       )}
 
+      {lastScan && (
+        <p className="hint scan-note">{lastScan}</p>
+      )}
       <p className="hint">与电脑端登录同一账号（Z.AI 或 BigModel）。</p>
     </main>
   );
