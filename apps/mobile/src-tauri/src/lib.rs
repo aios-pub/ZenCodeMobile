@@ -467,12 +467,20 @@ fn handle_deep_link(app: tauri::AppHandle, url: tauri::Url) {
             }
         } else {
             // 未命中 / 需重登 / open_list：回启动页（launcher 能显示状态与账号列表）
+            // 本地页 origin 平台各异：Android WebView 是 http://tauri.localhost，iOS 是 tauri://；
+            // 用错形式会被 WebView 当外部地址，落到 chrome-error 页（真机复现）。
+            #[cfg(target_os = "android")]
+            const LAUNCHER_HOME: &str = "http://tauri.localhost/";
+            #[cfg(not(target_os = "android"))]
+            const LAUNCHER_HOME: &str = "tauri://localhost/";
             if let Some(window) = app.get_webview_window("main")
-                && !window.url().is_ok_and(|u| u.as_str().starts_with("http://tauri.localhost")
-                    || u.as_str().starts_with("tauri://localhost"))
-                    && let Ok(u) = "tauri://localhost/".parse::<tauri::Url>() {
-                        let _ = window.navigate(u);
-                    }
+                && !window
+                    .url()
+                    .is_ok_and(|u| u.as_str().starts_with(LAUNCHER_HOME.trim_end_matches('/')))
+                    && let Ok(u) = LAUNCHER_HOME.parse::<tauri::Url>()
+            {
+                let _ = window.navigate(u);
+            }
         }
     });
 }

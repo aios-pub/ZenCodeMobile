@@ -59,3 +59,10 @@ M1/M2 真机使用后用户要求"已建立的连接切后台不重连"，故任
 ## Comments
 
 - 2027-01-01：建立。前台服务只降低进程被回收概率，不改变业务事实源；恢复仍依赖页面 replayable 语义。
+
+## 深链回启动页 scheme 修复（2027-01-01，版本 0.7.0-alpha，tag `v0.7.0-alpha`）
+
+- **根因确认**：`handle_deep_link` else 分支（未命中/需重登/open_list）回启动页导航到 `tauri://localhost/`——这是 iOS 形式；Android WebView 的本地页 origin 是 `http://tauri.localhost/`。webview 在远控页收到无参深链时，导航到错误 scheme 被 WebView 当外部地址处理，落 chrome-error 页（即用户真机「扫码后打开失败」的另一半根因）。
+- **修复**：平台条件常量 `LAUNCHER_HOME`（android → `http://tauri.localhost/`，其他 → `tauri://localhost/`），且已在启动页时跳过导航。
+- **模拟器复现验证**：CDP 先把 webview 导到 `https://zcode.z.ai/remote/v4?app_version=4.2.0`（登录门禁页），再发无参深链 `zencode://remote` → webview 正确回到 `http://tauri.localhost/`（修复前此路径必现 chrome-error）。
+- **诊断工具改进**：`/tmp/cdp/cdp.mjs` 增加 8s 硬超时（此前 `awaitPromise` 挂起会让整条验证链死等）；zsh 下 adb 变量不分词的坑（`$ADB` 整体被当命令名），脚本改用函数封装。
