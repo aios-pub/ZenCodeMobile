@@ -247,8 +247,15 @@ function App() {
           return;
         case "reauth":
           setPhase("error");
-          setErrorText("某个账号需要重新登录才能确认归属。请在账号区重新登录后再扫码。");
+          setErrorText("有账号需要重新登录才能确认扫码归属。请在账号区重新登录后再扫码。");
           return;
+        case "open_list": {
+          // 无 sid：以当前槽位打开设备列表
+          if (plan.url && (await navigateResolved(plan.url))) return;
+          setPhase("error");
+          setErrorText(`打开失败，请重试。（${plan.url || "no-url"}）`);
+          return;
+        }
         default:
           if (await navigateResolved(content)) return;
           setPhase("error");
@@ -482,7 +489,7 @@ function errorCopy(code: string): string {
     return "这是旧版远控链接。请在电脑端重新打开远程控制弹窗，扫码或复制新链接。";
   if (code.includes("NOT_REMOTE_URL"))
     return "这不是 ZenCode 远控链接。请在电脑端打开远程控制后扫码或复制链接。";
-  return "打开失败，请重试。";
+  return `打开失败，请重试。（${code.slice(0, 60)}）`;
 }
 
 function scanErrorCopy(detail: string): string {

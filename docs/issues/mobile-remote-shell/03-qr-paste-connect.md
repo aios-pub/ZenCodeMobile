@@ -60,3 +60,12 @@
   - **待真机（用户）**：相机扫码 → 5s 直连目标电脑；未登录扫码 → 登录后自动回到目标；相机权限拒绝的系统引导。
   - **真机反馈修复（用户实测 v0.2.1-alpha 后报告状态栏遮挡页面顶栏）**：根因是模板 `MainActivity` 显式调用 `enableEdgeToEdge()`，WebView 内容顶进系统栏；上游页面为浏览器设计、无法自行避让（R1 不改页面），故在 `scripts/post-android-init.sh`（init 后、build 前运行，替代 sync-android-icons.sh）中移除该调用并同步覆盖启动图标，本地 + CI 双端生效。模拟器验证：状态栏独立、内容从其下方开始。成熟方案选择：WebView 壳由系统栏避让内容；M5 若做 insets-aware（重新 edge-to-edge + ViewCompat insets padding）需与上游页面能力一起评估，当前不做兜底。
   - 版本备注：00 里程碑表写的是 M2 → v0.1；实际 M1 提前占了 v0.1.0-alpha，M2 用 v0.2.0-alpha，语义递进不受影响。
+
+## 自绘取景页与取消语义（2027-01-01，版本 0.7.0-alpha，tag `v0.7.0-alpha`）
+
+- **真机反馈**：用户实测 v0.6.1-alpha 报告「扫码页样式不对」（zxing 默认取景页为英文原始样式）且「扫码后打开失败」。
+- **自绘取景页**：`ScannerBridgeActivity` 改为自绘布局（`activity_scanner.xml`：深色 #16161A、顶栏「返回 / 扫码连接」、底部中文提示），解码/权限/生命周期仍由 zxing `CaptureManager` 托管；zxing 内置英文提示用 `barcodeView.setStatusText(...)` 替换为中文（去重）。主题从半透明改不透明深色背景。
+- **edge-to-edge 防遮挡**：targetSdk 35+ 强制 edge-to-edge，取景页根布局 `fitsSystemWindows="true"` 消费系统栏 inset（模拟器截图确认顶栏位于状态栏下方，与主界面 v0.2.2 修复同因同源）。
+- **取消语义泄漏修复**（模拟器 CDP 取证发现的真 bug）：点「返回」退出取景页时 scan promise 永远 pending——插件 sink 从不触发。修复：Activity `finish()` 时 `emitResult(null)` → `reject("cancelled")` → 前端识别 cancel 回空闲态（`emitResult` 清空 sink，成功路径二次调用为空操作）。实测序列：scan → 取景页打开 → 返回 → `rejected: cancelled` → 二次 scan 正常重开 → 再返回 → `rejected: cancelled`。
+- **错误详情透出**：`errorCopy` 兜底文案附带错误码前 60 字符；扫码 plan `open_list` 分支补全（此前漏 case 落到 default）。
+- **待真机（用户）**：真实二维码扫码全链路（识别 → 归属判定 → 直连）。
