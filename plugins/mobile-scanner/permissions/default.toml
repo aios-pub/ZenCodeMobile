@@ -1,0 +1,8 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = """
+相机扫码权限：启动扫码取景并返回 QR 内容。
+"""
+
+permissions = ["allow-scan", "allow-request-camera-permission"]

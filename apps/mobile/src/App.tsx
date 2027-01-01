@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { scan, Format, type Scanned } from "@tauri-apps/plugin-barcode-scanner";
 import "./App.css";
 
 // M4 启动页：账号保险箱（R2/R3）+ 电脑总览（R4：按账号拉 relay 设备）+ 快速连接。
@@ -183,9 +182,22 @@ function App() {
 
   async function startScan() {
     setPhase("scanning");
-    let scanned: Scanned;
+    // 先显式申请相机权限（系统弹窗）；拒绝则给引导文案，不进取景
     try {
-      scanned = await scan({ formats: [Format.QRCode] });
+      const perm = await invoke<{ granted?: boolean }>(
+        "plugin:mobile-scanner|request_camera_permission",
+      );
+      if (perm?.granted === false) {
+        setPhase("error");
+        setErrorText("需要相机权限才能扫码。请在系统设置中允许 ZenCode 使用相机，或改用粘贴链接。");
+        return;
+      }
+    } catch (e) {
+      console.warn("camera permission request failed", e);
+    }
+    let scanned: { content?: string } | undefined;
+    try {
+      scanned = await invoke<{ content: string }>("plugin:mobile-scanner|scan");
     } catch (e) {
       if (String(e).toLowerCase().includes("cancel")) {
         setPhase("idle");
@@ -475,9 +487,9 @@ function errorCopy(code: string): string {
 
 function scanErrorCopy(detail: string): string {
   const lower = detail.toLowerCase();
-  if (lower.includes("permission") || lower.includes("camera"))
+  if (lower.includes("camera-permission-required") || lower.includes("permission") || lower.includes("camera"))
     return "需要相机权限才能扫码。请在系统设置中允许 ZenCode 使用相机，或改用粘贴链接。";
-  return "扫码失败，请重试或改用粘贴链接。";
+  return `扫码失败，请重试或改用粘贴链接。（${detail.slice(0, 60)}）`;
 }
 
 export default App;

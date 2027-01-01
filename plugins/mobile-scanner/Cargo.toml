@@ -1,0 +1,15 @@
+[package]
+name = "tauri-plugin-mobile-scanner"
+version = "0.1.0"
+description = "ZenCode mobile QR scanner (zxing-android-embedded, no GMS dependency)"
+authors = ["Jing.Li"]
+edition = "2024"
+license = "Apache-2.0"
+links = "tauri-plugin-mobile-scanner"
+build = "build.rs"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

@@ -41,6 +41,13 @@
 
 3–4 人日。
 
+## 扫码引擎替换（2027-01-01，版本 0.6.1-alpha，tag `v0.6.1-alpha`）
+
+- **真机反馈**：用户手机（无 GMS 服务）点扫码直接失败——官方插件 ML Kit 用 `play-services-mlkit-barcode-scanning`（Play Services 分发），无 GMS 设备必然不可用。
+- **替换为自建 `plugins/mobile-scanner`**（zxing-android-embedded 4.3.0，纯本地解码 Maven Central，无 GMS 依赖）：Kotlin `MobileScannerPlugin`（scan 命令 + `request_camera_permission` 命令）+ **透明桥 Activity** 模式——插件构造发生在 Activity RESUMED 之后（无法注册 ActivityResultLauncher，官方 barcode-scanner 在此场景同样崩溃），桥 Activity 自身生命周期合法注册 launcher，结果经静态回调回传。相机权限走 Tauri 插件基类权限桥（`requestPermissionForAlias` + `@PermissionCallback`），扫码前显式申请，拒绝给引导文案。
+- **模拟器验证**（截图）：撤销 CAMERA → 点扫码 → 系统权限弹窗出现；授权 → zxing 取景页打开（虚拟相机画面 + 扫描线）。scan 失败时 UI 透出真实错误详情（曾抓到 bridge activity 未声明 manifest 的错误并修复）。
+- **待真机（用户）**：真实二维码扫码 → 归属判定 → 直连。iOS 扫码（AVFoundation）仍属 M5 真机阶段。
+
 ## Comments
 
 - 2027-01-01：建立。v0.1 = M1 + M2。

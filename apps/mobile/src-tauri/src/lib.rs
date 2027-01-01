@@ -524,7 +524,7 @@ pub fn run() {
     #[cfg(mobile)]
     {
         builder = builder
-            .plugin(tauri_plugin_barcode_scanner::init())
+            .plugin(tauri_plugin_mobile_scanner::init())
             .plugin(tauri_plugin_mobile_keepalive::init())
             .plugin(tauri_plugin_deep_link::init());
     }
