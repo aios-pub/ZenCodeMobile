@@ -333,6 +333,9 @@ struct ScanPlanView {
     status: String,
     account_id: Option<String>,
     url: Option<String>,
+    /// 每账号 relay 判定详情（真机定位用：unknown_account / reauth 时前端随文案透出，
+    /// 不含任何凭据内容，仅 display_name + 错误码，符合 R8）。
+    errors: Vec<String>,
 }
 
 /// 扫码归属判定：解析 → 各账号拉设备 → 找 device_sid（R4 判定一次性，不轮询）。
@@ -358,11 +361,13 @@ async fn plan_for_raw(app: tauri::AppHandle, raw: String) -> Result<ScanPlanView
             status: "open_list".into(),
             account_id: None,
             url: Some(resolved),
+            errors: Vec::new(),
         });
     };
     let store = load_store_at(&app)?;
     let client = reqwest::Client::new();
     let mut lists = Vec::new();
+    let mut errors = Vec::new();
     for account in store.vault.accounts.values() {
         let origin = relay_origin_for(&account.provider);
         let jwt = account
@@ -371,6 +376,7 @@ async fn plan_for_raw(app: tauri::AppHandle, raw: String) -> Result<ScanPlanView
             .cloned()
             .unwrap_or_default();
         if jwt.is_empty() {
+            errors.push(format!("{}: 无JWT", account.display_name));
             lists.push(relay_client::AccountDevices {
                 account_id: account.id.clone(),
                 jwt_valid: false,
@@ -381,6 +387,7 @@ async fn plan_for_raw(app: tauri::AppHandle, raw: String) -> Result<ScanPlanView
         let devices = match relay_client::fetch_devices(&origin, &jwt, &client).await {
             Ok(devices) => Some(devices),
             Err(relay_client::RelayError::ReauthRequired) => {
+                errors.push(format!("{}: 需重新登录(401)", account.display_name));
                 lists.push(relay_client::AccountDevices {
                     account_id: account.id.clone(),
                     jwt_valid: false,
@@ -388,7 +395,12 @@ async fn plan_for_raw(app: tauri::AppHandle, raw: String) -> Result<ScanPlanView
                 });
                 continue;
             }
-            Err(_) => None,
+            Err(e) => {
+                // 截断错误详情（网络报错可能很长），仅状态码级别信息，无凭据（R8）
+                let detail = e.to_string().chars().take(80).collect::<String>();
+                errors.push(format!("{}: {}: {}", account.display_name, e.code(), detail));
+                None
+            }
         };
         lists.push(relay_client::AccountDevices {
             account_id: account.id.clone(),
@@ -402,21 +414,25 @@ async fn plan_for_raw(app: tauri::AppHandle, raw: String) -> Result<ScanPlanView
             status: "connect".into(),
             account_id: Some(account_id),
             url: Some(url),
+            errors,
         },
         relay_client::ScanPlan::Offline { account_id, url } => ScanPlanView {
             status: "offline".into(),
             account_id: Some(account_id),
             url: Some(url),
+            errors,
         },
         relay_client::ScanPlan::UnknownAccount => ScanPlanView {
             status: "unknown_account".into(),
             account_id: None,
             url: None,
+            errors,
         },
         relay_client::ScanPlan::ReauthNeeded => ScanPlanView {
             status: "reauth".into(),
             account_id: None,
             url: None,
+            errors,
         },
     })
 }
@@ -452,6 +468,7 @@ fn handle_deep_link(app: tauri::AppHandle, url: tauri::Url) {
                 status: "error".into(),
                 account_id: None,
                 url: None,
+                errors: Vec::new(),
             });
         let _ = app.emit("deep-link-status", &plan);
         if matches!(plan.status.as_str(), "connect" | "offline") {

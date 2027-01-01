@@ -39,9 +39,15 @@ type ScanPlanView = {
   status: string;
   account_id: string | null;
   url: string | null;
+  errors: string[];
 };
 
 type Phase = "idle" | "opening" | "scanning" | "error";
+
+// 导航看门狗句柄放在模块层：connect_* 成功返回或 location.href 赋值后，若页面导航成功，
+// 整个 JS 上下文随页面替换销毁，定时器自然消失；定时器仍触发 = 导航从未发生
+// （真机"扫码后无响应"的唯一静默路径），显式落错误面板定位（2027-01-01）。
+let watchdogTimer: number | undefined;
 
 // Android 13+ 通知运行时授权：整个会话只申请一次（拒绝后静默，服务仍工作）
 let notificationPermissionRequested = false;
@@ -78,6 +84,7 @@ function errText(e: unknown): string {
 function App() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [errorText, setErrorText] = useState("");
+  const [statusText, setStatusText] = useState("正在打开远程控制…");
   const [pasteInput, setPasteInput] = useState("");
   const [vault, setVault] = useState<VaultView>({ accounts: [], current: null });
   const [overview, setOverview] = useState<AccountOverview[] | null>(null);
@@ -146,11 +153,28 @@ function App() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [fetchOverview]);
 
+  // 导航看门狗：见模块层注释。重试入口要清掉旧定时器，避免误报。
+  function clearNavigationWatchdog() {
+    if (watchdogTimer !== undefined) {
+      window.clearTimeout(watchdogTimer);
+      watchdogTimer = undefined;
+    }
+  }
+  function armNavigationWatchdog() {
+    clearNavigationWatchdog();
+    watchdogTimer = window.setTimeout(() => {
+      watchdogTimer = undefined;
+      setPhase("error");
+      setErrorText("页面没有跳转（仍在启动页）。请再试一次；若复现请把此提示反馈给开发者。");
+    }, 8000);
+  }
+
   // 返回 true = 已发起导航；false = 解析失败（已设置错误文案）
   async function navigateResolved(raw: string): Promise<boolean> {
     try {
       const resolved = await invoke<string>("resolve_remote_url", { raw });
       await startKeepalive();
+      armNavigationWatchdog();
       window.location.href = resolved;
       return true;
     } catch (e) {
@@ -170,6 +194,7 @@ function App() {
 
   async function openRemote() {
     setPhase("opening");
+    setStatusText("正在打开远程控制…");
     if (await navigateResolved(DEFAULT_REMOTE_URL)) return;
     setPhase("error");
   }
@@ -177,12 +202,14 @@ function App() {
   // 设备行连接：Rust connect_device 会再次过白名单并应用槽位
   async function connectDevice(accountId: string, targetUrl: string) {
     setPhase("opening");
+    setStatusText("正在打开远程控制…");
     await startKeepalive();
     try {
       await invoke("connect_device", {
         accountId,
         targetUrl,
       });
+      armNavigationWatchdog();
       return;
     } catch (e) {
       setPhase("error");
@@ -229,7 +256,9 @@ function App() {
       return;
     }
     if (!scanned?.content) {
-      setPhase("idle");
+      // 真机定位（2027-01-01）：空内容此前静默回 idle，表现为"无响应"；显式可见
+      setPhase("error");
+      setErrorText("扫码返回了空内容，请重试。");
       return;
     }
     await handleScannedContent(scanned.content);
@@ -244,18 +273,22 @@ function App() {
       return;
     }
     setPhase("opening");
+    setStatusText("正在判定账号归属…");
     try {
       const plan = await invoke<ScanPlanView>("plan_scan_target", { raw: content });
+      const detail = plan.errors.join("；").slice(0, 120);
       switch (plan.status) {
         case "connect":
         case "offline": {
           // offline 也导航：由官方页面呈现离线失败页与「选择其他设备」
           if (plan.account_id && plan.url) {
+            setStatusText("正在打开远程控制…");
             await startKeepalive();
             await invoke("connect_device", {
               accountId: plan.account_id,
               targetUrl: plan.url,
             });
+            armNavigationWatchdog();
             return;
           }
           setPhase("error");
@@ -264,11 +297,13 @@ function App() {
         }
         case "unknown_account":
           setPhase("error");
-          setErrorText("这台电脑不属于已添加的账号。请先在对应电脑登录并开启远程控制，或添加它的账号。");
+          setErrorText(
+            `这台电脑不属于已添加的账号。请先在对应电脑登录并开启远程控制，或添加它的账号。${detail ? `（${detail}）` : ""}`,
+          );
           return;
         case "reauth":
           setPhase("error");
-          setErrorText("有账号需要重新登录才能确认扫码归属。请在账号区重新登录后再扫码。");
+          setErrorText(`有账号需要重新登录才能确认扫码归属。请在账号区重新登录后再扫码。${detail ? `（${detail}）` : ""}`);
           return;
         case "open_list": {
           // 无 sid：以当前槽位打开设备列表
@@ -295,9 +330,11 @@ function App() {
 
   async function addAccount() {
     setPhase("opening");
+    setStatusText("正在打开远程控制…");
     await startKeepalive();
     try {
       await invoke("add_account");
+      armNavigationWatchdog();
       return;
     } catch (e) {
       setPhase("error");
@@ -307,9 +344,11 @@ function App() {
 
   async function connectAccount(id: string) {
     setPhase("opening");
+    setStatusText("正在打开远程控制…");
     await startKeepalive();
     try {
       await invoke("connect_account", { id });
+      armNavigationWatchdog();
       return;
     } catch (e) {
       setPhase("error");
@@ -334,10 +373,16 @@ function App() {
       <img className="logo" src="/zencode-icon.png" alt="ZenCode" />
       <h1 className="title">ZenCode 远程控制</h1>
 
-      {phase === "error" ? (
+        {phase === "error" ? (
         <div className="panel error">
           <p>{errorText}</p>
-          <button className="ghost" onClick={() => setPhase("idle")}>
+          <button
+            className="ghost"
+            onClick={() => {
+              clearNavigationWatchdog();
+              setPhase("idle");
+            }}
+          >
             返回重试
           </button>
         </div>
@@ -347,7 +392,7 @@ function App() {
         </div>
       ) : phase === "opening" ? (
         <div className="panel">
-          <p>正在打开远程控制…</p>
+          <p>{statusText}</p>
         </div>
       ) : (
         <>

@@ -78,3 +78,14 @@
 - **扫码插件接线核查**：`gen/android/tauri.settings.gradle` 已含 `:tauri-plugin-mobile-scanner`（指向 `plugins/mobile-scanner/android`），权限 `mobile-scanner:default` 已授予——接线正常，扫码失败详情需真机复验后按 `errText` 透出的真实 code 定位。
 - **门禁**：`cargo test` 20 通过；`cargo clippy -- -D warnings` 通过（build.rs 生成权限 + capability 校验随之验证）；`tsc --noEmit` 通过（仓库无 eslint 配置，lint 无可跑项）。
 - **待真机（用户）**：粘贴 / 打开 / 扫码三条链路复验；若扫码仍失败，按新透出的错误码继续定位。
+
+## 真机反馈修复：扫码后无响应的可观测化（2027-01-01，v0.7.2-alpha）
+
+- **现象**：v0.7.1-alpha 真机扫码后 App 无任何反应（无错误、无导航）。
+- **静态排查结论**：扫码链路各分支理论均有界——`fetch_devices` 每请求 10s 超时（relay_client.rs）、pick 归属逻辑有单测、插件接线正常；全部失败分支（unknown_account / reauth / relay 报错 / connect_device Err）都会落错误面板。**唯一静默路径是"导航从未发生"**：`connect_device` / `location.href` 之后若 webview 实际未跳转，启动页原地不动且无任何提示；另外扫码 promise 以空内容 resolve 时前端静默回 idle，同样表现为无响应。
+- **修复（可观测化，不做兜底分支）**：
+  - `ScanPlanView` 增加 `errors`（逐账号 relay 判定详情：display_name + 错误码 + 截断详情，无凭据内容符合 R8）；unknown_account / reauth 文案附带详情，下次复现即可定位是哪个账号、哪类失败。
+  - `App.tsx` 导航看门狗：`connect_device` / `add_account` / `connect_account` 返回后与 `location.href` 赋值后布防 8s 定时器——导航成功则 JS 上下文随页面销毁、定时器自然消失；定时器触发即证明"导航从未发生"，显式报「页面没有跳转」。
+  - 扫码空内容从静默 idle 改为显式错误；归属判定阶段独立文案「正在判定账号归属…」与「正在打开远程控制…」区分。
+- **门禁**：`cargo test` 20 通过；`clippy -D warnings` 通过；`tsc --noEmit` 通过。
+- **待真机（用户）**：重扫码复验。结果分派：报「页面没有跳转」→ Rust 导航未生效（查 wry navigate）；报归属详情 → 按具体账号/错误码继续；取景页不关闭 → zxing 解码问题（另查相机兼容）。
