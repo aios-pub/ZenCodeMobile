@@ -4,6 +4,7 @@
         <activity
             android:name=".ScannerBridgeActivity"
             android:exported="false"
+            android:screenOrientation="portrait"
             android:theme="@style/Theme.ScannerBridge"/>
     </application>
 </manifest>

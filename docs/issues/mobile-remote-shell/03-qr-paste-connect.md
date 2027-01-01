@@ -100,3 +100,11 @@
 - **真机结果分派表**：见脚注文案——「已取消」= cancel 分支被意外触发（查插件 reject 路径）；无脚注更新 = resolve 没到 JS（查 paused WebView 的 evaluateJavascript）；「已识别 + 归属判定 = …」按 errors 继续；Toast 从未出现 = zxing 解码问题（查该机型 Camera1 兼容）。
 - **门禁**：`tsc --noEmit` 通过（本轮无 Rust 改动）。
 - **待真机（用户）**：重扫码并回报脚注文案与是否见过「已识别二维码」Toast。
+
+## 真机定位修复：zxing Camera1 取景层不出帧 → CameraX 重写（2027-01-01，v0.7.4-alpha）
+
+- **探针结论（v0.7.3-alpha，用户实测回报）**：脚注 =「上次扫码：已取消」（用户按返回退出，promise 正确落定）、**无「已识别二维码」Toast** → `barcodeResult` 从未触发。预览可见但解码不来 = zxing-android-embedded 4.3.0 的 **Camera1 取景层**在该机型不出帧/不回调（4.x 仍走已废弃的 `android.hardware.Camera`）。
+- **修复**：`ScannerBridgeActivity` 重写为 **CameraX 供帧 + zxing core 本地解码**（`MultiFormatReader`，仅 QR + TRY_HARDER，仍无 GMS 依赖、国产设备兼容）。gradle 依赖由 `com.journeyapps:zxing-android-embedded:4.3.0` 换为 CameraX 1.4.2 四件套 + `com.google.zxing:core:3.5.3`；取景页布局 `DecoratedBarcodeView` → `PreviewView` + 底部状态文案；activity 锁定竖屏。插件契约不变（resolve `{content}` / reject `cancelled` / `camera-permission-required`），前端零改动。
+- **实现要点**：`STRATEGY_KEEP_ONLY_LATEST` 单帧分析；Y 平面按 rowStride/pixelStride 兼容拷贝；按 `rotationDegrees` 摆正 + 90° 兜底重试；`decodeWithState` 后 `reset()`；识别单次闸 + Toast 证据保留；相机启动失败在页面可见（不静默）。
+- **门禁**：本轮无 Rust/TS 改动；Kotlin 由 CI release 构建编译验证（本会话 TCC 无法本地跑 gradle）。
+- **待真机（用户）**：重扫码——预期 Toast「已识别二维码」→「已识别，正在处理…」→ 归属判定/直连。

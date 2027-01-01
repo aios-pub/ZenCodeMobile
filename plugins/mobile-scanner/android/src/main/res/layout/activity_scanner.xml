@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- targetSdk 35+ 强制 edge-to-edge，根布局消费系统栏 inset，避免顶栏被状态栏遮挡 -->
+<!-- CameraX 取景页：PreviewView 供预览，底部状态文案替代 zxing 内置 StatusView。
+     targetSdk 35+ 强制 edge-to-edge，根布局消费系统栏 inset，避免顶栏被状态栏遮挡 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -45,10 +46,21 @@
                 android:gravity="center" />
         </LinearLayout>
 
-        <com.journeyapps.barcodescanner.DecoratedBarcodeView
-            android:id="@+id/barcode_view"
+        <androidx.camera.view.PreviewView
+            android:id="@+id/preview_view"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/status_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="14dp"
+            android:text="将电脑端远程控制二维码对准取景框"
+            android:textColor="#98989F"
+            android:textSize="13sp" />
     </LinearLayout>
 </FrameLayout>

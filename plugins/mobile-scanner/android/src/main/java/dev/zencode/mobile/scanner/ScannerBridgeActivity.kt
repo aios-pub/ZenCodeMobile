@@ -1,41 +1,165 @@
-// 自绘扫码取景页：深色 + 中文顶栏 + 返回按钮，替代 zxing embedded 默认取景页样式。
-// 解码/权限/生命周期由 zxing 的 CaptureManager 托管；识别结果经静态回调交还插件。
+// 自绘扫码取景页：深色 + 中文顶栏 + 返回按钮。
+// 2027-01-01 真机定位：zxing-android-embedded 的 Camera1 取景层在用户设备上
+// 预览可见但解码回调从不触发（barcodeResult 不来 → 无 Toast → 只能手动返回）。
+// 重写为 CameraX 供帧 + zxing core 本地解码（MultiFormatReader，仅 QR，无 GMS 依赖）；
+// 插件契约不变：识别 → resolve {content}，取消 → reject "cancelled"。
 package dev.zencode.mobile.scanner
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.journeyapps.barcodescanner.BarcodeCallback
-import com.journeyapps.barcodescanner.BarcodeResult
-import com.journeyapps.barcodescanner.CaptureManager
-import com.journeyapps.barcodescanner.DecoratedBarcodeView
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.ChecksumException
+import com.google.zxing.DecodeHintType
+import com.google.zxing.FormatException
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.NotFoundException
+import com.google.zxing.PlanarYUVLuminanceSource
+import java.util.concurrent.Executors
 
 class ScannerBridgeActivity : AppCompatActivity() {
 
-    private lateinit var barcodeView: DecoratedBarcodeView
-    private lateinit var captureManager: CaptureManager
+    private lateinit var previewView: PreviewView
+    private lateinit var statusText: TextView
+    private val cameraExecutor = Executors.newSingleThreadExecutor()
+    private val reader = MultiFormatReader()
+
+    @Volatile
+    private var delivered = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_scanner)
-        barcodeView = findViewById(R.id.barcode_view)
-        findViewById<android.widget.TextView>(R.id.back_button).setOnClickListener { finish() }
+        previewView = findViewById(R.id.preview_view)
+        statusText = findViewById(R.id.status_text)
+        findViewById<TextView>(R.id.back_button).setOnClickListener { finish() }
 
-        barcodeView.decodeContinuous(object : BarcodeCallback {
-            override fun barcodeResult(result: BarcodeResult) {
-                val text = result.text ?: return
-                barcodeView.pauseAndWait()
-                // 真机定位（2027-01-01）：「解码是否触发」是关键分叉点——
-                // Toast 是可见证据；若用户扫码后从未见过此提示，说明 zxing 解码未发生
-                android.widget.Toast.makeText(this@ScannerBridgeActivity, "已识别二维码", android.widget.Toast.LENGTH_SHORT).show()
+        reader.setHints(
+            mapOf(
+                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                DecodeHintType.TRY_HARDER to true,
+            ),
+        )
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            statusText.text = "未获得相机权限，无法扫码"
+            return
+        }
+
+        val providerFuture = ProcessCameraProvider.getInstance(this)
+        providerFuture.addListener(
+            {
+                try {
+                    val provider = providerFuture.get()
+                    val preview = Preview.Builder()
+                        .build()
+                        .also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                    analysis.setAnalyzer(
+                        cameraExecutor,
+                        ImageAnalysis.Analyzer { image -> analyze(image) },
+                    )
+                    provider.unbindAll()
+                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                } catch (e: Exception) {
+                    // 相机被占用 / 不支持等：在页面上可见，不静默
+                    statusText.text = "相机启动失败：${e.message ?: e.javaClass.simpleName}"
+                }
+            },
+            ContextCompat.getMainExecutor(this),
+        )
+    }
+
+    // 帧分析：识别一次即停（delivered 单次闸），经主线程落定 promise
+    private fun analyze(image: ImageProxy) {
+        if (delivered) {
+            image.close()
+            return
+        }
+        val text = try {
+            decodeFrame(image)
+        } catch (e: Exception) {
+            null
+        }
+        image.close()
+        if (text != null && !delivered) {
+            delivered = true
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                // 解码触发的可见证据（真机探针沿用 0.7.3）
+                Toast.makeText(this, "已识别二维码", Toast.LENGTH_SHORT).show()
                 MobileScannerPlugin.emitResult(text)
                 finish()
             }
-        })
+        }
+    }
 
-        captureManager = CaptureManager(this, barcodeView)
-        // 用中文状态文案替代 zxing 内置英文提示（StatusView 位于取景框下方）
-        barcodeView.setStatusText("将电脑端远程控制二维码对准取景框")
-        captureManager.decode()
+    private fun decodeFrame(image: ImageProxy): String? {
+        val data = yPlane(image)
+        var source = PlanarYUVLuminanceSource(
+            data, image.width, image.height,
+            0, 0, image.width, image.height,
+            false,
+        )
+        // 按 sensor 旋转方向摆正；仍不中再补一次 90° 旋转（跨 OEM 方向差异兜底）
+        val rotation = image.imageInfo.rotationDegrees % 360
+        if (rotation == 90 || rotation == 270) {
+            source = source.rotate()
+        }
+        return tryDecode(source) ?: tryDecode(source.rotate())
+    }
+
+    private fun tryDecode(source: PlanarYUVLuminanceSource): String? =
+        try {
+            reader.decodeWithState(BinaryBitmap(source)).text
+        } catch (e: NotFoundException) {
+            null
+        } catch (e: ChecksumException) {
+            null
+        } catch (e: FormatException) {
+            null
+        } finally {
+            // decodeWithState 持有内部状态，每次解码后必须复位才能复用 reader
+            reader.reset()
+        }
+
+    // Y 平面可能带 rowStride/pixelStride，非紧凑排布时逐行拷贝
+    private fun yPlane(image: ImageProxy): ByteArray {
+        val plane = image.planes[0]
+        val buf = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val width = image.width
+        val height = image.height
+        if (pixelStride == 1 && rowStride == width) {
+            val arr = ByteArray(buf.remaining())
+            buf.get(arr)
+            return arr
+        }
+        val arr = ByteArray(width * height)
+        for (row in 0 until height) {
+            buf.position(row * rowStride)
+            for (col in 0 until width) {
+                arr[row * width + col] = buf.get()
+                if (pixelStride > 1) buf.position(buf.position() + pixelStride - 1)
+            }
+        }
+        return arr
     }
 
     // 用户取消（返回按钮/系统返回/手势）也要落定 scan promise：
@@ -45,32 +169,8 @@ class ScannerBridgeActivity : AppCompatActivity() {
         super.finish()
     }
 
-    override fun onResume() {
-        super.onResume()
-        captureManager.onResume()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        captureManager.onPause()
-    }
-
     override fun onDestroy() {
         super.onDestroy()
-        captureManager.onDestroy()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        captureManager.onSaveInstanceState(outState)
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        captureManager.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        cameraExecutor.shutdown()
     }
 }
