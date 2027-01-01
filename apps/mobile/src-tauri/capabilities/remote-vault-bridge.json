@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote-vault-bridge",
+  "description": "远控页（远端 origin）唯一被放行的能力：凭据捕获。R6/R8——不放行其它任何命令。",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["https://zcode.z.ai/remote/*"]
+  },
+  "permissions": [
+    "core:default",
+    "allow-vault-capture"
+  ]
+}

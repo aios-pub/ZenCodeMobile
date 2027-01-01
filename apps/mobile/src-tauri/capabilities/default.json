@@ -10,6 +10,10 @@
     "opener:default",
     "barcode-scanner:allow-scan",
     "barcode-scanner:allow-cancel",
-    "mobile-keepalive:default"
+    "mobile-keepalive:default",
+    "allow-vault-list",
+    "allow-vault-remove",
+    "allow-connect-account",
+    "allow-add-account"
   ]
 }

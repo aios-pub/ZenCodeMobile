@@ -123,9 +123,114 @@ body {
   opacity: 0.4;
 }
 
+.section-label {
+  width: 100%;
+  max-width: 320px;
+  text-align: left;
+  font-size: 12px;
+  color: rgba(242, 242, 247, 0.5);
+  margin: 18px 0 8px;
+}
+
+.account-row {
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.account-row.account-expired {
+  opacity: 0.55;
+}
+
+.account-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(242, 242, 247, 0.18);
+  border-radius: 12px;
+  text-align: left;
+}
+
+.account-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.account-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f2f2f7;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.account-provider {
+  font-size: 12px;
+  color: rgba(242, 242, 247, 0.5);
+}
+
+.avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.badge-current {
+  background: rgba(139, 92, 246, 0.25);
+  color: #c4b5fd;
+}
+
+.badge-expired {
+  background: rgba(248, 113, 113, 0.2);
+  color: #f87171;
+}
+
+.badge-soon {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
+}
+
+.account-remove {
+  padding: 0 12px;
+  color: rgba(242, 242, 247, 0.5);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(242, 242, 247, 0.18);
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.add-account {
+  margin-top: 0;
+}
 
 .hint {
   font-size: 12px;
   color: rgba(242, 242, 247, 0.45);
+
   margin: 20px 0 0;
 }

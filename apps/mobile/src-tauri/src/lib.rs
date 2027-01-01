@@ -1,13 +1,16 @@
-// ZenCode Mobile 壳：入口解析（R7 白名单）是 Rust 侧唯一业务，
-// 远控页面、登录与 bridge 全部由官方托管页面负责（R1/R9/R10）。
+//! ZenCode Mobile 壳。Rust 侧职责（R9/R11）：入口解析（R7）、多账号保险箱与凭据槽位
+//! （R2/R3/R8）、保活/扫码插件注册。远控页面、登录与 bridge 全部由官方托管页面负责。
 
-const PRODUCTION_REMOTE_ORIGIN: &str = "https://zcode.z.ai";
-/// 上游页面要求 query 带 app_version（缺失时页面直接报 invalid connection）。
-/// M1 取上游桌面检出当前版本；M4 改为从服务端动态获取。
-const DEFAULT_APP_VERSION: &str = "4.2.0";
-const REMOTE_PATH: &str = "/remote/v4";
-/// R7：query 只保留这四个参数，其余（旧凭据、追踪参数、hash）一律剥离。
-const ALLOWED_QUERY_KEYS: [&str; 4] = ["app_version", "sid", "mid", "name"];
+mod vault;
+
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use tauri::webview::PageLoadEvent;
+use tauri::Manager;
+use vault::{VaultStore, REMOTE_BASE_URL};
+
+// ---------- R7 入口解析 ----------
 
 /// resolve_remote_url：把扫码 / 粘贴 / deep link 的原始字符串解析成可导航的远控 URL。
 /// 错误返回给前端展示，不写日志（R8）。
@@ -23,7 +26,7 @@ fn resolve_remote_url(raw: String) -> Result<String, String> {
         .strip_prefix("zencode://remote")
         .or_else(|| trimmed.strip_prefix("zencode://remote/"))
     {
-        format!("{PRODUCTION_REMOTE_ORIGIN}{REMOTE_PATH}{rest}")
+        format!("{}{}{rest}", vault::PRODUCTION_REMOTE_ORIGIN, vault::REMOTE_PATH)
     } else {
         trimmed.to_string()
     };
@@ -34,7 +37,7 @@ fn resolve_remote_url(raw: String) -> Result<String, String> {
     let path = url.path().to_string();
 
     // 生产入口：只接受 zcode.z.ai 的 /remote/v4（R7；旧 /remote、/remote/v3、/cn/remote 拒绝）
-    if https && host == "zcode.z.ai" && path == REMOTE_PATH {
+    if https && host == "zcode.z.ai" && path == vault::REMOTE_PATH {
         filter_query(&mut url);
         ensure_app_version(&mut url);
         return Ok(url.to_string());
@@ -68,7 +71,7 @@ fn filter_query(url: &mut url::Url) {
     let kept: Vec<(String, String)> = url
         .query_pairs()
         .into_iter()
-        .filter(|(k, _)| ALLOWED_QUERY_KEYS.contains(&k.as_ref()))
+        .filter(|(k, _)| vault::ALLOWED_QUERY_KEYS.contains(&k.as_ref()))
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect();
     if kept.is_empty() {
@@ -89,10 +92,13 @@ fn ensure_app_version(url: &mut url::Url) {
         return;
     }
     if url.query().is_none() {
-        url.set_query(Some(&format!("app_version={DEFAULT_APP_VERSION}")));
+        url.set_query(Some(&format!(
+            "app_version={}",
+            vault::DEFAULT_APP_VERSION
+        )));
     } else {
         let mut ser = url::form_urlencoded::Serializer::new(String::new());
-        ser.append_pair("app_version", DEFAULT_APP_VERSION);
+        ser.append_pair("app_version", vault::DEFAULT_APP_VERSION);
         let extra = ser.finish();
         let existing = url.query().unwrap_or("");
         url.set_query(Some(&format!("{existing}&{extra}")));
@@ -102,7 +108,7 @@ fn ensure_app_version(url: &mut url::Url) {
 #[cfg(debug_assertions)]
 fn is_debug_allowed(url: &url::Url, https: bool, host: &str, path: &str) -> bool {
     let _ = url;
-    if path != REMOTE_PATH {
+    if path != vault::REMOTE_PATH {
         return false;
     }
     let scheme_ok = https || url.scheme() == "http";
@@ -120,9 +126,137 @@ fn is_debug_allowed(url: &url::Url, https: bool, host: &str, path: &str) -> bool
     scheme_ok && host_ok
 }
 
+// ---------- 多账号保险箱（R2/R3）----------
+
+#[derive(Serialize, Clone)]
+struct AccountView {
+    id: String,
+    provider: String,
+    display_name: String,
+    jwt_exp: i64,
+}
+
+#[derive(Serialize, Clone)]
+struct VaultView {
+    accounts: Vec<AccountView>,
+    current: Option<String>,
+}
+
+fn vault_view(store: &VaultStore) -> VaultView {
+    let mut accounts: Vec<AccountView> = store
+        .vault
+        .accounts
+        .values()
+        .map(|a| AccountView {
+            id: a.id.clone(),
+            provider: a.provider.clone(),
+            display_name: a.display_name.clone(),
+            jwt_exp: a.jwt_exp,
+        })
+        .collect();
+    // 有效期长的在前（近似最近登录）
+    accounts.sort_by_key(|a| std::cmp::Reverse(a.jwt_exp));
+    VaultView {
+        accounts,
+        current: store.vault.current.clone(),
+    }
+}
+
+fn load_store(webview: &impl Manager<tauri::Wry>) -> Result<VaultStore, String> {
+    VaultStore::load(webview)
+}
+
+/// 远控页捕获回调（remote-vault-bridge capability 仅放行此命令，R6）。
+#[tauri::command]
+fn vault_capture(
+    webview: tauri::WebviewWindow,
+    snapshot: BTreeMap<String, String>,
+) -> Result<VaultView, String> {
+    let mut store = load_store(&webview)?;
+    store.upsert_from_snapshot(&snapshot)?;
+    Ok(vault_view(&store))
+}
+
+#[tauri::command]
+fn vault_list(webview: tauri::WebviewWindow) -> Result<VaultView, String> {
+    let store = load_store(&webview)?;
+    Ok(vault_view(&store))
+}
+
+#[tauri::command]
+fn vault_remove(webview: tauri::WebviewWindow, id: String) -> Result<VaultView, String> {
+    let mut store = load_store(&webview)?;
+    store.remove(&id)?;
+    Ok(vault_view(&store))
+}
+
+/// 切换账号：置 pending Apply → 导航到远控页 → on_page_load 应用槽位 → 二次导航（00 图 2）。
+#[tauri::command]
+fn connect_account(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    let store = load_store(&window)?;
+    if !store.vault.accounts.contains_key(&id) {
+        return Err("ACCOUNT_NOT_FOUND".into());
+    }
+    window
+        .app_handle()
+        .state::<PendingNav>()
+        .set_apply(id);
+    let url = REMOTE_BASE_URL
+        .parse::<tauri::Url>()
+        .map_err(|e| e.to_string())?;
+    window.navigate(url).map_err(|e| e.to_string())
+}
+
+/// 添加账号：置 pending LoginFresh → 导航远控页 → on_page_load 清空槽位 → 刷新出登录门禁。
+#[tauri::command]
+fn add_account(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.app_handle().state::<PendingNav>().set_login_fresh();
+    let url = REMOTE_BASE_URL
+        .parse::<tauri::Url>()
+        .map_err(|e| e.to_string())?;
+    window.navigate(url).map_err(|e| e.to_string())
+}
+
+/// 导航意图状态机（00 图 2 / 图 3 的壳侧实现）。
+struct PendingNav(Mutex<Option<Pending>>);
+
+enum Pending {
+    Apply(String),
+    LoginFresh { cleared: bool },
+}
+
+impl PendingNav {
+    fn set_apply(&self, id: String) {
+        *self.0.lock().unwrap() = Some(Pending::Apply(id));
+    }
+    fn set_login_fresh(&self) {
+        *self.0.lock().unwrap() = Some(Pending::LoginFresh { cleared: false });
+    }
+    fn set_login_fresh_cleared(&self) {
+        *self.0.lock().unwrap() = Some(Pending::LoginFresh { cleared: true });
+    }
+    fn take(&self) -> Option<Pending> {
+        self.0.lock().unwrap().take()
+    }
+}
+
+fn schedule_capture(webview: &tauri::Webview<tauri::Wry>, delays_secs: [u64; 2]) {
+    let handle = webview.clone();
+    let script = vault::capture_script();
+    std::thread::spawn(move || {
+        for delay in delays_secs {
+            std::thread::sleep(std::time::Duration::from_secs(delay));
+            // 登录/换号是异步写 token，load 完成后再补拍（有界，非轮询）。
+            let _ = handle.eval(&script);
+        }
+    });
+}
+
+// ---------- 应用入口 ----------
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // 扫码插件只在移动 target 存在（crate 是 #![cfg(mobile)]，桌面为空库）。
+    // 扫码 / 保活插件只在移动 target 存在（crate 均 #![cfg(mobile)]，桌面为空库）。
     // mut 仅在 mobile 下被使用；桌面 target 该块被裁掉，定向 allow 而非全局。
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default();
@@ -132,21 +266,78 @@ pub fn run() {
             .plugin(tauri_plugin_barcode_scanner::init())
             .plugin(tauri_plugin_mobile_keepalive::init());
     }
+
     builder
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![resolve_remote_url])
+        .manage(PendingNav(Mutex::new(None)))
+        .invoke_handler(tauri::generate_handler![
+            resolve_remote_url,
+            vault_capture,
+            vault_list,
+            vault_remove,
+            connect_account,
+            add_account
+        ])
+        .on_page_load(|webview, payload| {
+            // 远控页加载完成：按导航意图应用/清空槽位，并常规捕获会话（R2）。
+            if let PageLoadEvent::Finished = payload.event() {
+                let url = payload.url().to_string();
+                if !url.starts_with("https://zcode.z.ai/remote") {
+                    return;
+                }
+                let app = webview.app_handle();
+                let pending = app.state::<PendingNav>();
+                let pending_taken = pending.take();
+                match pending_taken {
+                    Some(Pending::Apply(id)) => {
+                        let store = match VaultStore::load(app) {
+                            Ok(s) => s,
+                            Err(_) => return,
+                        };
+                        if let Some(account) = store.vault.accounts.get(&id) {
+                            let _ = webview.eval(vault::apply_slot_script(&account.snapshot));
+                            let _ = webview.eval(format!(
+                                "location.replace({});",
+                                serde_json::to_string(REMOTE_BASE_URL).unwrap_or_default()
+                            ));
+                        }
+                        // apply 后页面用已注入的会话直连；capture 由二次加载常规触发。
+                    }
+                    Some(Pending::LoginFresh { cleared }) => {
+                        if !cleared {
+                            let _ = webview.eval(vault::clear_slot_script());
+                            let _ = webview.eval(format!(
+                                "location.replace({});",
+                                serde_json::to_string(REMOTE_BASE_URL).unwrap_or_default()
+                            ));
+                            pending.set_login_fresh_cleared();
+                            // 清空后的第二次加载出登录门禁；有界补拍捕获登录结果
+                            schedule_capture(webview, [3, 8]);
+                        }
+                    }
+                    None => {
+                        // 常规加载：尝试捕获会话（脚本自带 JWT 存在性守卫）
+                        let _ = webview.eval(vault::capture_script());
+                    }
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
+// ---------- 测试 ----------
+
 #[cfg(test)]
 mod tests {
+    use super::vault;
     use super::resolve_remote_url;
 
     #[test]
     fn production_url_passes_and_strips_unknown_query() {
         let resolved = resolve_remote_url(
-            "https://zcode.z.ai/remote/v4?app_version=4.2.0&sid=S1&mid=M1&name=Mac&junk=x#frag".to_string(),
+            "https://zcode.z.ai/remote/v4?app_version=4.2.0&sid=S1&mid=M1&name=Mac&junk=x#frag"
+                .to_string(),
         )
         .unwrap();
         assert!(resolved.starts_with("https://zcode.z.ai/remote/v4?"));
@@ -161,16 +352,15 @@ mod tests {
     #[test]
     fn bare_remote_v4_is_accepted_with_default_app_version() {
         let resolved = resolve_remote_url("https://zcode.z.ai/remote/v4".to_string()).unwrap();
-        assert_eq!(
-            resolved,
-            "https://zcode.z.ai/remote/v4?app_version=4.2.0"
-        );
+        assert_eq!(resolved, "https://zcode.z.ai/remote/v4?app_version=4.2.0");
     }
 
     #[test]
     fn zencode_scheme_maps_to_production() {
-        let resolved =
-            resolve_remote_url("zencode://remote?app_version=4.2.0&sid=S2&mid=M2&name=Mac".to_string()).unwrap();
+        let resolved = resolve_remote_url(
+            "zencode://remote?app_version=4.2.0&sid=S2&mid=M2&name=Mac".to_string(),
+        )
+        .unwrap();
         assert!(resolved.starts_with("https://zcode.z.ai/remote/v4?"));
         assert!(resolved.contains("sid=S2"));
     }
@@ -216,5 +406,12 @@ mod tests {
         assert!(resolve_remote_url("http://localhost:1420/remote/v4".to_string()).is_ok());
         assert!(resolve_remote_url("http://192.168.1.5:1420/remote/v4".to_string()).is_ok());
         assert!(resolve_remote_url("http://evil.com/remote/v4".to_string()).is_err());
+    }
+
+    #[test]
+    fn clear_script_removes_slot_keys_only() {
+        let script = vault::clear_slot_script();
+        assert!(script.contains("zcodejwttoken"));
+        assert!(script.contains("oauth_pending_logins"));
     }
 }

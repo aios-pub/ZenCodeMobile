@@ -50,3 +50,9 @@
 ## Comments
 
 - 2027-01-01：建立。槽位为全量快照（R3）的原因：官方页面判定会话看 `oauth:browser_session` 或四个 legacy 键，手工挑键容易漏。
+- 2027-01-01 核心实现（版本 0.4.0-alpha，tag `v0.4.0-alpha`）：
+  - **实现**：Rust `src/vault.rs`（Account/Vault 模型、`app_data_dir/vault.json` 持久化、JWT sub/exp 解析、按 `sub|provider` FNV 去重、display_name 取 user_info）；启动页账号 UI（列表/当前徽章/过期徽章/添加/切换/移除）；导航状态机 `PendingNav`（Apply / LoginFresh 两相）挂 `on_page_load`：Apply → eval `apply_slot_script` + `location.replace` 二次导航；LoginFresh → eval `clear_slot_script` + replace 刷出登录门禁，并有界补拍捕获（3s/8s，非轮询）；常规加载 eval `capture_script`（自带 JWT 守卫）。远端 IPC：build.rs `AppManifest` 注册 `vault_capture`，capability `remote-vault-bridge` 仅放行 `https://zcode.z.ai/remote/*` 的 `allow-vault-capture`（R6）。15 单测 + clippy -D warnings 全绿。
+  - **ACL 教训**：Tauri v2 的 app 命令必须显式进 capability（`vault_list` 首测被拒 "Command not found"）；InlinedPlugin 权限无 `app:` 前缀（裸 `allow-vault-capture`），下划线在标识符中连字符化。
+  - **模拟器已验证**（截图 + CDP + 设备文件）：模拟登录 → `vault_capture` 入库（display_name 解析自 user_info）；杀进程重开账号行完整显示（含「当前」徽章）；`connect_account` 触发导航（splash 为证）。
+  - **如实待验**：apply 槽位被页面接受需要真实登录会话（fake JWT 页面无限 loading，属预期），与真实 OAuth 捕获一并归入真机验收（用户）。已知偏差：凭据现存 app 私有目录（明文 JSON，沙箱内），**Keystore 加密为后续项**（R8 打折，04 验收勾选项保留未勾）；通知运行时申请同前。
+  - 移除账号的槽位清理依赖下次 apply 全量覆盖（本机记录即时删除）。
