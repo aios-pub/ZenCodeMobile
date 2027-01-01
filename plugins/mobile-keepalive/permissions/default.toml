@@ -1,0 +1,9 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = """
+保活前台服务的启停权限。启动页在导航进远控页之前调用 start，
+应用退出由系统/服务自回收，无需 stop。
+"""
+
+permissions = ["allow-keepalive-start", "allow-keepalive-stop"]

@@ -1,0 +1,15 @@
+[package]
+name = "tauri-plugin-mobile-keepalive"
+version = "0.1.0"
+description = "ZenCode mobile keepalive: dataSync foreground service + screen-on for the remote shell"
+authors = ["Jing.Li"]
+edition = "2024"
+license = "Apache-2.0"
+links = "tauri-plugin-mobile-keepalive"
+build = "build.rs"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

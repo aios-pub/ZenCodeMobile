@@ -38,6 +38,15 @@
 
 4–6 人日（含可选项上限）。
 
+## 进度记录（2027-01-01，任务 1–2 提前落地）
+
+M1/M2 真机使用后用户要求"已建立的连接切后台不重连"，故任务 1（前台服务）+ 任务 2（生命周期接线）提前实现：
+
+- 新插件 `plugins/mobile-keepalive`（Android，路径依赖）：Kotlin `KeepAlivePlugin`（命令 keepalive_start/stop + FLAG_KEEP_SCREEN_ON）+ `KeepAliveService`（dataSync 前台服务、低优先级常驻通知「ZenCode 远程控制运行中」，移植自旧原生壳）。插件 crate `#![cfg(mobile)]`（桌面 target 空库），manifest 经插件合并声明 FOREGROUND_SERVICE(_DATA_SYNC) 与 POST_NOTIFICATIONS。
+- 接线：启动页三个入口在解析成功、导航进远控页**之前** `invoke("plugin:mobile-keepalive|keepalive_start")`（失败仅 console.warn 不阻断）；App 退出随进程回收，不显式 stop（通知由用户从系统侧清除或随服务销毁）。
+- 模拟器验证：`__TAURI_INTERNALS__.invoke('plugin:mobile-keepalive|keepalive_start')` → "invoked-ok"；`dumpsys activity services` 显示 `.keepalive.KeepAliveService`（startForegroundCount=1）；授权 POST_NOTIFICATIONS 后通知栏出现保活通知（截图）。诊断提醒：模板应用无 `window.__TAURI__`，CDP 诊断走 `__TAURI_INTERNALS__.invoke`。
+- 已知项：Android 13+ 通知运行时授权未实现（服务先行，通知可能被静默；真实设备建议在系统设置开启通知）——随任务 2 的"首次进入远控页申请"补齐。iOS 侧与真实后台时长（切后台 10 分钟回归验证）仍在真机阶段。
+
 ## Comments
 
 - 2027-01-01：建立。前台服务只降低进程被回收概率，不改变业务事实源；恢复仍依赖页面 replayable 语义。

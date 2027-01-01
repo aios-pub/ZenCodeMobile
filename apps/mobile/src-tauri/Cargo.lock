@@ -1827,6 +1827,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-barcode-scanner",
+ "tauri-plugin-mobile-keepalive",
  "tauri-plugin-opener",
  "url",
 ]
@@ -3146,6 +3147,14 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.30",
+]
+
+[[package]]
+name = "tauri-plugin-mobile-keepalive"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

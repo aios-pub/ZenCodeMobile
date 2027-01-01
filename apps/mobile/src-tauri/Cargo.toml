@@ -1,6 +1,6 @@
 [package]
 name = "mobile"
-version = "0.2.0"
+version = "0.3.0-alpha"
 description = "ZenCode mobile remote-control shell"
 authors = ["Jing.Li"]
 edition = "2024"
@@ -24,6 +24,7 @@ tauri-plugin-barcode-scanner = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
+tauri-plugin-mobile-keepalive = { path = "../../../plugins/mobile-keepalive" }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

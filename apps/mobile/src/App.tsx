@@ -18,6 +18,13 @@ function App() {
   async function navigateResolved(raw: string): Promise<boolean> {
     try {
       const resolved = await invoke<string>("resolve_remote_url", { raw });
+      // 导航进远控页前启动前台保活：切后台后进程不冻结、网络不收紧，
+      // 回前台时页面 replayable 秒级恢复甚至连接未断。失败不阻断导航。
+      try {
+        await invoke("plugin:mobile-keepalive|keepalive_start");
+      } catch (keepaliveError) {
+        console.warn("keepalive_start failed", keepaliveError);
+      }
       window.location.href = resolved;
       return true;
     } catch (e) {

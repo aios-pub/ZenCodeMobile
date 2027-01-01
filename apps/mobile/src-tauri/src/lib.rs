@@ -128,7 +128,9 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     #[cfg(mobile)]
     {
-        builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+        builder = builder
+            .plugin(tauri_plugin_barcode_scanner::init())
+            .plugin(tauri_plugin_mobile_keepalive::init());
     }
     builder
         .plugin(tauri_plugin_opener::init())

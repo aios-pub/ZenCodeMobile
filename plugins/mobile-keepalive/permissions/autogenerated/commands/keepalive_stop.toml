@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-keepalive-stop"
+description = "Enables the keepalive_stop command without any pre-configured scope."
+commands.allow = ["keepalive_stop"]
+
+[[permission]]
+identifier = "deny-keepalive-stop"
+description = "Denies the keepalive_stop command without any pre-configured scope."
+commands.deny = ["keepalive_stop"]
