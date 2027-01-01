@@ -20,9 +20,9 @@ if "ZENCODE_KEYSTORE_FILE" in gradle:
 signing = (
     "    signingConfigs {\n"
     '        create("release") {\n'
-    '            val storeFile = System.getenv("ZENCODE_KEYSTORE_FILE")\n'
-    '            if (storeFile != null && file(storeFile).exists()) {\n'
-    "                storeFile = file(storeFile)\n"
+    '            val storeFilePath = System.getenv("ZENCODE_KEYSTORE_FILE")\n'
+    '            if (storeFilePath != null && file(storeFilePath).exists()) {\n'
+    "                storeFile = file(storeFilePath)\n"
     '                storePassword = System.getenv("ZENCODE_KEYSTORE_PASSWORD")\n'
     '                keyAlias = System.getenv("ZENCODE_KEY_ALIAS")\n'
     '                keyPassword = System.getenv("ZENCODE_KEY_PASSWORD")\n'
