@@ -30,7 +30,7 @@
 - [x] hello world APK 在 Android 模拟器运行（截图确认 WebView 渲染）；iOS 模拟器运行被环境阻塞（见验收记录），编译产物已确认。
 - [x] 工具链版本与环境变量写入 spec；镜像启用情况有记录。
 - [x] Spike (a)(b)(c) 均有书面结论（含实证截图/命令），M1 的 webview 结构与返回方式据此定稿。
-- [ ] 真机安装路径打通（Android 真机 + iOS 真机）：待用户提供真机，pending。
+- [x] 真机安装路径打通：Android 真机已通过（2027-01-01 用户从 GitHub Release v0.0.1-spike 安装 debug APK，真机启动并正常渲染 WebView，探测行如实显示；用户截图为证）。iOS 真机仍待 Apple 账号 / 证书，pending。真机同时也确认：spike 无正式图标（脚手架默认图标在部分 ROM 显示为空）、无任何远控功能——均为预期，由 M1 起补齐。
 
 ## 验收记录（2027-01-01）
 
