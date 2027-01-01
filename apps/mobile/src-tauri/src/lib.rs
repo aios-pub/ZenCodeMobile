@@ -197,7 +197,7 @@ fn vault_path(app: &impl Manager<tauri::Wry>) -> Result<std::path::PathBuf, Stri
 }
 
 fn load_store_at(app: &impl Manager<tauri::Wry>) -> Result<VaultStore, String> {
-    VaultStore::load_at(vault_path(app)?)
+    VaultStore::load_store(app.app_handle(), vault_path(app)?)
 }
 
 /// 远控页捕获回调（remote-vault-bridge capability 仅放行此命令，R6）。
@@ -551,6 +551,7 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_mobile_scanner::init())
             .plugin(tauri_plugin_mobile_keepalive::init())
+            .plugin(tauri_plugin_mobile_secure_store::init())
             .plugin(tauri_plugin_deep_link::init());
     }
 
@@ -604,6 +605,19 @@ pub fn run() {
             // 远控页加载完成：按导航意图应用/清空槽位，并常规捕获会话（R2）。
             if let PageLoadEvent::Finished = payload.event() {
                 let url = payload.url().to_string();
+                // 回到启动页（goBack / deep link 回退）：停前台服务与屏幕常亮
+                // （06：启动页无保活通知；真机 22:26 反馈）。
+                #[cfg(mobile)]
+                {
+                    #[cfg(target_os = "android")]
+                    const LAUNCHER_HOME: &str = "http://tauri.localhost";
+                    #[cfg(not(target_os = "android"))]
+                    const LAUNCHER_HOME: &str = "tauri://localhost";
+                    if url.starts_with(LAUNCHER_HOME) {
+                        let _ = tauri_plugin_mobile_keepalive::stop(webview.app_handle());
+                        return;
+                    }
+                }
                 if !url.starts_with("https://zcode.z.ai/remote") {
                     return;
                 }

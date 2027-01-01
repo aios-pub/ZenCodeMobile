@@ -4,7 +4,7 @@
 
 **Blocked by:** [01](./01-spec-and-toolchain.md) 的 Spike 结论。
 
-**Status:** planned
+**Status:** in-progress（壳+登录捕获+返回键已落地，Android 真机主干已通；验收矩阵待逐项勾选）
 
 **Parent:** [手机远控 App（Tauri 2 壳）](./00-mobile-remote-shell.md)
 

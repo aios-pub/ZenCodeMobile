@@ -4,7 +4,7 @@
 
 **Blocked by:** 开发不受阻。发布受签名证书、Apple 开发者账号与本机网络镜像约束，见「外部依赖与风险」。
 
-**Status:** in-progress（M0 进行中；计划于 2027-01-01 经用户确认，已批准独立建仓执行）
+**Status:** in-progress（M0–M5 代码全部落地且 Android 真机主干已通 2027-01-01；真机验收矩阵与 M6 收尾进行中）
 
 **Parent:** [Web 远程控制概览与外部 Relay 架构](../../../ZenCode/docs/web-remote-control/web-remote-control-architecture.md)（上游仓库 `../ZenCode`，本地相对链接；线上仓库内不存在此文件）
 

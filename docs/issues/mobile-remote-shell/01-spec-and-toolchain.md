@@ -4,7 +4,7 @@
 
 **Blocked by:** 无。
 
-**Status:** in-progress（2027-01-01 经用户批准独立建仓执行）
+**Status:** completed（2027-01-01；iOS 模拟器运行与真机安装路径项移交 06/07 验收矩阵）
 
 **Parent:** [手机远控 App（Tauri 2 壳）](./00-mobile-remote-shell.md)
 

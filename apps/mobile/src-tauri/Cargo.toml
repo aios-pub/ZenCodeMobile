@@ -1,6 +1,6 @@
 [package]
 name = "mobile"
-version = "0.7.7-alpha"
+version = "0.7.8-alpha"
 description = "ZenCode mobile remote-control shell"
 authors = ["Jing.Li"]
 edition = "2024"
@@ -28,6 +28,7 @@ base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tauri-plugin-deep-link = "2"
 tauri-plugin-mobile-keepalive = { path = "../../../plugins/mobile-keepalive" }
+tauri-plugin-mobile-secure-store = { path = "../../../plugins/mobile-secure-store" }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

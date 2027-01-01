@@ -4,7 +4,7 @@
 
 **Blocked by:** [05](./05-account-device-overview.md)、[06](./06-platform-capabilities.md)。
 
-**Status:** planned
+**Status:** in-progress（身份/签名/版本/图标/发版流水线已落地；TestFlight 等 Apple 账号、上游下线未做）
 
 **Parent:** [手机远控 App（Tauri 2 壳）](./00-mobile-remote-shell.md)
 

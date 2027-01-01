@@ -4,7 +4,7 @@
 
 **Blocked by:** [02](./02-minimal-shell-login.md)。
 
-**Status:** planned
+**Status:** in-progress（保险箱+Keystore 加密已落地 2027-01-02；多账号真机矩阵待验）
 
 **Parent:** [手机远控 App（Tauri 2 壳）](./00-mobile-remote-shell.md)
 
@@ -56,3 +56,10 @@
   - **模拟器已验证**（截图 + CDP + 设备文件）：模拟登录 → `vault_capture` 入库（display_name 解析自 user_info）；杀进程重开账号行完整显示（含「当前」徽章）；`connect_account` 触发导航（splash 为证）。
   - **如实待验**：apply 槽位被页面接受需要真实登录会话（fake JWT 页面无限 loading，属预期），与真实 OAuth 捕获一并归入真机验收（用户）。已知偏差：凭据现存 app 私有目录（明文 JSON，沙箱内），**Keystore 加密为后续项**（R8 打折，04 验收勾选项保留未勾）；通知运行时申请同前。
   - 移除账号的槽位清理依赖下次 apply 全量覆盖（本机记录即时删除）。
+
+## Keystore 加密落地（2027-01-02，v0.7.8-alpha；R8 收口）
+
+- **选型结论（04 任务 1）**：`keyring` crate 无 Android 支持不可用；采用自写小插件 `plugins/mobile-secure-store`（AndroidKeyStore AES-256-GCM，密钥别名 `zencode_secure_vault`，不可导出）。vault.json 以 `[ivLen u16][iv][ciphertext]` 落盘 `filesDir/secure/`；Rust 保险箱经 `run_mobile_plugin` 直调 `secureRead/secureWrite`（不经 JS/ACL，凭据不经过前端；插件无 capability，JS 无法调用）。
+- **迁移**：升级安装后首次加载发现无加密文件但有明文 legacy → 立即加密写并删明文（07-29 升级安装保留保险箱）；加密写失败回落明文（宁明文不丢凭据）。桌面/测试路径保持明文文件。
+- **iOS**：Keychain 侧未实现（SecureStore 无 iOS handle 时回落明文 + 文档标注），随 Apple 账号到位一并做。
+- **待真机**：升级安装（v0.7.7 → v0.7.8）后账号保留且私有目录无明文 vault.json；`adb shell run-as` 查证（debug 包）。

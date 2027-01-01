@@ -1921,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "mobile"
-version = "0.7.7-alpha"
+version = "0.7.8-alpha"
 dependencies = [
  "base64 0.22.1",
  "reqwest 0.12.28",
@@ -1932,6 +1932,7 @@ dependencies = [
  "tauri-plugin-deep-link",
  "tauri-plugin-mobile-keepalive",
  "tauri-plugin-mobile-scanner",
+ "tauri-plugin-mobile-secure-store",
  "tauri-plugin-opener",
  "url",
 ]
@@ -3485,6 +3486,15 @@ dependencies = [
 name = "tauri-plugin-mobile-scanner"
 version = "0.1.0"
 dependencies = [
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
+name = "tauri-plugin-mobile-secure-store"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "tauri",
  "tauri-plugin",
 ]

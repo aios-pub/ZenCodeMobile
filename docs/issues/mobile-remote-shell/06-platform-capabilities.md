@@ -4,7 +4,7 @@
 
 **Blocked by:** [04](./04-multi-account-vault.md)（deep link 的归属判定依赖 [05](./05-account-device-overview.md)）。
 
-**Status:** planned
+**Status:** in-progress（deep link/保活/返回键/启动页停保活已落地；真机矩阵待验）
 
 **Parent:** [手机远控 App（Tauri 2 壳）](./00-mobile-remote-shell.md)
 
@@ -66,3 +66,8 @@ M1/M2 真机使用后用户要求"已建立的连接切后台不重连"，故任
 - **修复**：平台条件常量 `LAUNCHER_HOME`（android → `http://tauri.localhost/`，其他 → `tauri://localhost/`），且已在启动页时跳过导航。
 - **模拟器复现验证**：CDP 先把 webview 导到 `https://zcode.z.ai/remote/v4?app_version=4.2.0`（登录门禁页），再发无参深链 `zencode://remote` → webview 正确回到 `http://tauri.localhost/`（修复前此路径必现 chrome-error）。
 - **诊断工具改进**：`/tmp/cdp/cdp.mjs` 增加 8s 硬超时（此前 `awaitPromise` 挂起会让整条验证链死等）；zsh 下 adb 变量不分词的坑（`$ADB` 整体被当命令名），脚本改用函数封装。
+
+## 启动页停保活（2027-01-02，v0.7.8-alpha）
+
+- 代码缺口补齐：`keepalive_stop` 此前从未被调用（回启动页通知与屏幕常亮残留）。mobile-keepalive 插件 Rust 侧改为保留 `PluginHandle` 并暴露 `stop(manager)`；壳 `on_page_load` 命中启动页 origin（Android `http://tauri.localhost` / iOS `tauri://localhost`）即停前台服务并清 `FLAG_KEEP_SCREEN_ON`。无句柄（iOS 未实现）时无操作。
+- 待真机：远控页激活通知出现 → 返回启动页通知消失（06-24 前半）。

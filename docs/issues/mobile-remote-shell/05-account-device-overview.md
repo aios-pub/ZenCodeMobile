@@ -4,7 +4,7 @@
 
 **Blocked by:** [03](./03-qr-paste-connect.md)、[04](./04-multi-account-vault.md)。
 
-**Status:** planned
+**Status:** in-progress（总览与归属判定已落地；真机矩阵待验）
 
 **Parent:** [手机远控 App（Tauri 2 壳）](./00-mobile-remote-shell.md)
 

@@ -3,20 +3,39 @@
 //! 真正的恢复仍由官方页面 replayable 语义完成，本插件不承载业务状态。
 #![cfg(mobile)]
 
-use tauri::{
-    plugin::{Builder, TauriPlugin},
-    Runtime,
-};
+use tauri::plugin::{Builder, PluginHandle};
+use tauri::{Manager, Runtime};
 
 #[cfg(target_os = "android")]
 const PLUGIN_IDENTIFIER: &str = "dev.zencode.mobile.keepalive";
+
+/// 插件句柄：供壳侧在回到启动页时停保活（06：启动页无保活通知）。
+pub struct KeepAliveHandle<R: Runtime> {
+    plugin_handle: PluginHandle<R>,
+}
+
+impl<R: Runtime> KeepAliveHandle<R> {
+    pub fn stop(&self) -> Result<(), tauri::Error> {
+        self.plugin_handle.run_mobile_plugin::<()>("keepaliveStop", ())
+    }
+}
+
+/// 停保活：无句柄（未初始化 / iOS 未实现）时为无操作。
+pub fn stop<R: Runtime, M: Manager<R>>(manager: &M) -> Result<(), tauri::Error> {
+    manager.try_state::<KeepAliveHandle<R>>()?.stop()
+}
 
 /// 初始化保活插件。iOS 前台保活机制不同（无前台服务概念），属 M5 真机阶段。
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("mobile-keepalive")
         .setup(|_app, api| {
             #[cfg(target_os = "android")]
-            api.register_android_plugin(PLUGIN_IDENTIFIER, "KeepAlivePlugin")?;
+            {
+                let handle = api.register_android_plugin(PLUGIN_IDENTIFIER, "KeepAlivePlugin")?;
+                _app.manage(KeepAliveHandle {
+                    plugin_handle: handle,
+                });
+            }
             Ok(())
         })
         .build()

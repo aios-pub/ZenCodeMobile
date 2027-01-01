@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-mobile-secure-store"
+version = "0.1.0"
+description = "ZenCode mobile secure storage: AndroidKeyStore AES-GCM file encryption for the credential vault"
+authors = ["Jing.Li"]
+edition = "2024"
+license = "Apache-2.0"
+links = "tauri-plugin-mobile-secure-store"
+build = "build.rs"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

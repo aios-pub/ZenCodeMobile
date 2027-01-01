@@ -4,7 +4,7 @@
 
 **Blocked by:** [02](./02-minimal-shell-login.md)。
 
-**Status:** planned
+**Status:** in-progress（真机扫码直连主干已通 2027-01-01；验收矩阵其余项待验）
 
 **Parent:** [手机远控 App（Tauri 2 壳）](./00-mobile-remote-shell.md)
 
@@ -23,7 +23,7 @@
 
 ## 验收标准
 
-- [ ] 桌面打开远控弹窗显示二维码 → 扫码 → 5 s 内进入该电脑任务首页（已登录态），无中间页。
+- [x] 桌面打开远控弹窗显示二维码 → 扫码 → 5 s 内进入该电脑任务首页（已登录态），无中间页。（2027-01-01 真机 v0.7.7-alpha，用户确认）
 - [ ] 未登录态扫码 → 登录门禁 → 登录 → 自动回到扫码目标电脑。
 - [ ] 普通网址、无关二维码 → 「这不是 ZenCode 远控链接」，不导航；`/remote`、`/remote/v3` 旧链接 → 「旧版链接，请在桌面端重新打开远控弹窗」。
 - [ ] 二维码 URL 的 `app_version` 原样保留：用低于 / 等于 / 高于页面版本的 `app_version` 各测一次，壳不改写，页面版本守卫行为与浏览器一致。
@@ -128,3 +128,9 @@
 - **根因**：targetSdk 35+ **强制 edge-to-edge**——此前「移除模板 enableEdgeToEdge()」的方案只在模拟器/旧 targetSdk 上有效，真机上系统仍全屏布局，内容顶进系统栏（02 修订注记的「M5 若做 insets-aware 再评估」提前到来了）。
 - **修复**：`post-android-init.sh` 新增 1.6 补丁——MainActivity `onCreate` 对窗口内容根视图（`android.R.id.content`）挂 `ViewCompat.setOnApplyWindowInsetsListener`，按 `systemBars()` inset 打四周 padding（前向兼容，不依赖已废弃的 opt-out 主题属性；启动页与远控页统一受益；Web 端 CSS `safe-area-inset` 随之归零，不会双重避让）。幂等锚点 `super.onCreate`，跨平台 python 写法。
 - **待真机（用户）**：状态栏与内容分离、底部手势条不压内容。
+
+## 真机验收确认（2027-01-01，v0.7.7-alpha，用户）
+
+- 扫码直连全链路 ✓（识别 → Toast → 归属判定 → 直连远控页）；粘贴/打开链路 ✓。
+- 状态栏避让 ✓（远控页顶栏与状态栏分离，v0.7.7 insets padding 生效）。
+- 余项（未登录扫码回流、app_version 三组用例、旧链接文案）待真机矩阵。

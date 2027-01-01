@@ -1,5 +1,6 @@
 //! ZenCode 多账号保险箱（R2/R3/R8）：
-//! - 唯一 owner：Rust 保险箱（app 私有目录 vault.json；Keystore 加密为 M3 后续项，见 04 验收记录）
+//! - 唯一 owner：Rust 保险箱（移动端经 AndroidKeyStore AES-GCM 加密落盘，
+//!   见 mobile-secure-store 插件；桌面/测试回落明文文件，仅开发用途）
 //! - 槽位 = `zcodejwttoken` + 全部 `oauth:*` 的全量快照，`oauth_pending_logins` 除外
 //! - 捕获：远控页 on_page_load 后 eval capture_script，页面经 vault_capture 上报
 //! - 应用/清空：launcher 触发状态机，在远控 origin 上 eval 后再二次导航
@@ -8,6 +9,26 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(mobile)]
+use tauri::Manager;
+
+/// 加密存储内的保险箱文件名（AndroidKeyStore AES-GCM，见 mobile-secure-store 插件）。
+#[cfg(mobile)]
+pub const VAULT_FILE: &str = "vault.json";
+
+#[cfg(mobile)]
+fn secure_read(app: &tauri::AppHandle<tauri::Wry>, name: &str) -> Option<String> {
+    app.try_state::<tauri_plugin_mobile_secure_store::SecureStore<tauri::Wry>>()
+        .ok()
+        .and_then(|s| s.read(name).ok())
+}
+
+#[cfg(mobile)]
+fn secure_write(app: &tauri::AppHandle<tauri::Wry>, name: &str, content: &str) -> bool {
+    app.try_state::<tauri_plugin_mobile_secure_store::SecureStore<tauri::Wry>>()
+        .map(|s| s.write(name, content).is_ok())
+        .unwrap_or(false)
+}
 
 pub const PRODUCTION_REMOTE_ORIGIN: &str = "https://zcode.z.ai";
 pub const REMOTE_PATH: &str = "/remote/v4";
@@ -47,24 +68,68 @@ pub struct Vault {
 pub struct VaultStore {
     pub vault: Vault,
     pub path: PathBuf,
+    /// 持有句柄用于 persist 写加密存储（AndroidKeyStore AES-GCM，R8）。
+    /// 桌面/测试为 None → 明文文件（沙箱内，仅开发用途）。
+    pub app: Option<tauri::AppHandle<tauri::Wry>>,
 }
 
 impl VaultStore {
-    /// 从指定路径加载（路径解析归调用方：命令期用 path resolver，
-    /// deep link 线程用缓存/固定沙箱路径——见 lib.rs vault_path）。
+    /// 从指定路径加载明文文件（仅供桌面路径与测试；应用入口走 `load_store`）。
     pub fn load_at(path: PathBuf) -> Result<Self, String> {
         let vault = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str::<Vault>(&raw).ok())
             .unwrap_or_default();
-        Ok(Self { vault, path })
+        Ok(Self {
+            vault,
+            path,
+            app: None,
+        })
+    }
+
+    /// 应用入口加载（R8）：移动端优先读 AndroidKeyStore AES-GCM 加密文件；
+    /// 无加密文件但有明文 legacy（升级安装场景）时自动迁移——立即写加密并删明文。
+    pub fn load_store(app: &tauri::AppHandle<tauri::Wry>, path: PathBuf) -> Result<Self, String> {
+        #[cfg(mobile)]
+        if let Some(content) = secure_read(app, VAULT_FILE) {
+            let vault = serde_json::from_str::<Vault>(&content)
+                .map_err(|e| format!("VAULT_ENCRYPTED_PARSE: {e}"))?;
+            return Ok(Self {
+                vault,
+                path,
+                app: Some(app.clone()),
+            });
+        }
+        let mut store = Self::load_at(path)?;
+        store.app = Some(app.clone());
+        #[cfg(mobile)]
+        {
+            // 明文 legacy 迁移：有账号才需要；加密写成功后删明文（宁可迁移失败回落明文，不丢凭据）
+            if !store.vault.accounts.is_empty() {
+                let raw = serde_json::to_string(&store.vault).map_err(|e| e.to_string())?;
+                if secure_write(app, VAULT_FILE, &raw) {
+                    let _ = std::fs::remove_file(&store.path);
+                }
+            }
+        }
+        Ok(store)
     }
 
     pub fn persist(&self) -> Result<(), String> {
+        let raw = serde_json::to_string(&self.vault).map_err(|e| e.to_string())?;
+        // 移动端：写 AndroidKeyStore AES-GCM 加密存储（R8 收口，04 验收记录的后续项）；
+        // 加密写失败（插件未就绪等）回落明文文件——宁可明文也不丢凭据。
+        #[cfg(mobile)]
+        if let Some(handle) = &self.app {
+            if secure_write(handle, VAULT_FILE, &raw) {
+                // 升级迁移清理：明文 legacy 不再保留（07-29 升级安装保留保险箱）
+                let _ = std::fs::remove_file(&self.path);
+                return Ok(());
+            }
+        }
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let raw = serde_json::to_string(&self.vault).map_err(|e| e.to_string())?;
         std::fs::write(&self.path, raw).map_err(|e| e.to_string())
     }
 
@@ -230,6 +295,7 @@ mod tests {
         let mut store = VaultStore {
             vault: Vault::default(),
             path: PathBuf::from("/tmp/should-not-write-vault-test.json"),
+            app: None,
         };
         let snap = snapshot_with(&fake_jwt("user-1", 1_900_000_000), "zai");
         let created = store.upsert_from_snapshot(&snap).unwrap();
@@ -246,6 +312,7 @@ mod tests {
         let mut store = VaultStore {
             vault: Vault::default(),
             path: PathBuf::from("/tmp/should-not-write-vault-test.json"),
+            app: None,
         };
         let snap = snapshot_with(&fake_jwt("user-1", 1_900_000_000), "zai");
         store.upsert_from_snapshot(&snap).unwrap();
@@ -258,6 +325,7 @@ mod tests {
         let mut store = VaultStore {
             vault: Vault::default(),
             path: PathBuf::from("/tmp/should-not-write-vault-test.json"),
+            app: None,
         };
         store
             .upsert_from_snapshot(&snapshot_with(&fake_jwt("user-1", 1_900_000_000), "zai"))
@@ -273,6 +341,7 @@ mod tests {
         let mut store = VaultStore {
             vault: Vault::default(),
             path: PathBuf::from("/tmp/should-not-write-vault-test.json"),
+            app: None,
         };
         let mut snap = snapshot_with(&fake_jwt("u", 1), "zai");
         snap.remove(SLOT_TOKEN_KEY);
@@ -306,6 +375,7 @@ mod tests {
         let mut store = VaultStore {
             vault: Vault::default(),
             path: PathBuf::from("/tmp/should-not-write-vault-test.json"),
+            app: None,
         };
         store
             .upsert_from_snapshot(&snapshot_with(&fake_jwt("user-1", 1_900_000_000), "zai"))
