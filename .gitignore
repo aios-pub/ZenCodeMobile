@@ -1,0 +1,40 @@
+# Node / pnpm
+node_modules/
+dist/
+
+# Rust
+target/
+
+# Tauri / mobile build outputs
+apps/*/src-tauri/gen/
+apps/*/src-tauri/target/
+spike/*/src-tauri/gen/
+spike/*/src-tauri/target/
+*.apk
+*.aab
+*.ipa
+*.dmg
+
+# Gradle
+.gradle/
+build/
+local.properties
+
+# 签名与凭据：绝不提交（AGENTS.md）
+*.jks
+*.keystore
+key.properties
+*.p8
+*.p12
+*.mobileprovision
+
+# 本地环境
+.env
+.env.*
+!.env.example
+
+# 编辑器 / 系统
+.DS_Store
+*.swp
+.idea/
+.vscode/

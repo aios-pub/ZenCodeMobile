@@ -1,0 +1,19 @@
+# ZenCodeMobile
+
+ZenCode 手机远控独立壳工程：Tauri 2 薄壳（Android + iOS），承载上游托管的 `/remote/v4` 手机远控页面，提供扫码 / 粘贴 / deep link 直连、多账号保险箱与「账号 × 电脑」总览。
+
+- 产品规则与迭代计划：[docs/issues/mobile-remote-shell/00-mobile-remote-shell.md](./docs/issues/mobile-remote-shell/00-mobile-remote-shell.md)
+- 上游 ZenCode 仓库：`../ZenCode`（本仓库独立存在，保持上游最小同步成本；跨仓库引用以本地相对链接标注）
+
+## 布局
+
+```text
+docs/issues/mobile-remote-shell/  迭代计划（00 总览 + M0–M6）
+apps/                             壳应用（M1 起创建）
+spike/                            M0 工具链验证（hello world）
+scripts/env.sh                    构建环境变量（JDK 17 / ANDROID_HOME / NDK_HOME）
+```
+
+## 环境要求
+
+见 `scripts/env.sh` 注释与 M0 文档。简版：JDK 17、Android SDK（platform-tools / platforms / build-tools / NDK）、Rust（Android + iOS targets）、Xcode（iOS 侧）。

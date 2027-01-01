@@ -1,0 +1,44 @@
+# 02 — M1：可登录的最小壳
+
+**What to build:** 新建 `apps/mobile`，壳内加载官方 `/remote/v4`，OAuth 全程留在 WebView 内完成，登录后能进入任务首页并控制一次任务，并能回到启动页。
+
+**Blocked by:** [01](./01-spec-and-toolchain.md) 的 Spike 结论。
+
+**Status:** planned
+
+**Parent:** [手机远控 App（Tauri 2 壳）](./00-mobile-remote-shell.md)
+
+## 任务
+
+1. 工程接入：`pnpm-workspace.yaml` 增加 `apps/mobile`；`apps/mobile/package.json`（Vite + React + TS）、`vite.config`、`src-tauri`（tauri 2、tauri-build、serde、reqwest + rustls，禁止 openssl 以便交叉编译）。根 `package.json` 增加 `dev:mobile`、`build:mobile`、`test:mobile`（`cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml`）。
+2. 导航策略（R6）：`on_navigation` 放行本地 scheme 与 `https:`；拒绝 `http:`（debug 构建的本地 / 局域网除外）、`file:`、`intent:`、`market:`。被拒绝的导航不打开系统浏览器，只提示。
+3. Capability：`local-launcher`（启动页，core 与所需插件权限）。远程页在此阶段不放行任何 IPC。
+4. 启动页：品牌、单一「打开远控」入口、加载态、错误态、重试；复用 `@zcode/ui` 组件与 i18n（zh-CN / en-US），遵循 DESIGN.md；主题跟随系统。
+5. 打开远控：清空槽位（R2）→ 导航 `https://zcode.z.ai/remote/v4`（无 sid）。页面自行完成登录门禁、最近设备直连或设备列表。
+6. 回到启动页：按 01 的 Spike (b) 结论实现（返回键 / 手势 / 叠层关闭）；离开远控页前执行 `clear_script`，再导航回本地页。
+7. 遮罩：按 01 的 Spike (a) 结论实现。远控页加载期间启动页保持可见，避免白屏与登录门禁闪现。
+8. 架构治理：按 `.agents/skills/architecture-governance/SKILL.md` 登记新模块边界（R11）；`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 纳入本模块。
+
+## 验收标准
+
+- [ ] Android 真机：点「打开远控」→ 登录门禁 → 选 Z.AI → 授权 → 回到 `/remote/v4` → 显示设备列表；全程不跳出系统浏览器（`shouldOverrideUrlLoading` 同类问题不再出现）。
+- [ ] iOS 真机或模拟器：同上；Z.AI 与 BigModel 两条登录路径各验证一次。
+- [ ] 已登录桌面（同账号、已开启远控）：从列表选中电脑 → 任务首页 → 打开一个任务并发送一条输入 → 桌面收到并执行。
+- [ ] 杀进程重开：点「打开远控」直接进入设备列表，不再要求登录（远控 origin 的 localStorage 会话仍在）。
+- [ ] 回到启动页后，远控 origin 的 localStorage 中 `zcodejwttoken` 与 `oauth:*` 为空（`chrome://inspect` 或 `eval` 验证）。
+- [ ] 再次进入远控页：页面重新建连并同步到最新状态；桌面 continuous 主链路不受影响。
+- [ ] 被拒绝的导航（`http://` 外部站、`intent://`）不打开系统浏览器，有提示。
+- [ ] `adb logcat` 与 Xcode console 无 JWT、access token 明文。
+- [ ] `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`、`cargo clippy -- -D warnings` 通过。
+
+## 验证方式
+
+真机验收为主，结果记录到下方「验收记录」。未执行的项保持未勾选并标注原因。
+
+## 预估
+
+4–6 人日。
+
+## Comments
+
+- 2027-01-01：建立。本里程碑只修通链路，不含扫码与多账号。
