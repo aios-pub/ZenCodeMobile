@@ -2,6 +2,9 @@
 // 远控页面、登录与 bridge 全部由官方托管页面负责（R1/R9/R10）。
 
 const PRODUCTION_REMOTE_ORIGIN: &str = "https://zcode.z.ai";
+/// 上游页面要求 query 带 app_version（缺失时页面直接报 invalid connection）。
+/// M1 取上游桌面检出当前版本；M4 改为从服务端动态获取。
+const DEFAULT_APP_VERSION: &str = "4.2.0";
 const REMOTE_PATH: &str = "/remote/v4";
 /// R7：query 只保留这四个参数，其余（旧凭据、追踪参数、hash）一律剥离。
 const ALLOWED_QUERY_KEYS: [&str; 4] = ["app_version", "sid", "mid", "name"];
@@ -33,6 +36,7 @@ fn resolve_remote_url(raw: String) -> Result<String, String> {
     // 生产入口：只接受 zcode.z.ai 的 /remote/v4（R7；旧 /remote、/remote/v3、/cn/remote 拒绝）
     if https && host == "zcode.z.ai" && path == REMOTE_PATH {
         filter_query(&mut url);
+        ensure_app_version(&mut url);
         return Ok(url.to_string());
     }
 
@@ -41,6 +45,7 @@ fn resolve_remote_url(raw: String) -> Result<String, String> {
     {
         if is_debug_allowed(&url, https, &host, &path) {
             filter_query(&mut url);
+            ensure_app_version(&mut url);
             return Ok(url.to_string());
         }
     }
@@ -66,6 +71,22 @@ fn filter_query(url: &mut url::Url) {
         url.set_query(Some(&ser.finish()));
     }
     url.set_fragment(None);
+}
+
+/// 官方页面缺 app_version 时报 "Missing relay parameters"，这里统一补默认值。
+fn ensure_app_version(url: &mut url::Url) {
+    if url.query_pairs().into_iter().any(|(k, _)| k == "app_version") {
+        return;
+    }
+    if url.query().is_none() {
+        url.set_query(Some(&format!("app_version={DEFAULT_APP_VERSION}")));
+    } else {
+        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+        ser.append_pair("app_version", DEFAULT_APP_VERSION);
+        let extra = ser.finish();
+        let existing = url.query().unwrap_or("");
+        url.set_query(Some(&format!("{existing}&{extra}")));
+    }
 }
 
 #[cfg(debug_assertions)]
@@ -118,10 +139,11 @@ mod tests {
     }
 
     #[test]
-    fn bare_remote_v4_is_accepted() {
+    fn bare_remote_v4_is_accepted_with_default_app_version() {
+        let resolved = resolve_remote_url("https://zcode.z.ai/remote/v4".to_string()).unwrap();
         assert_eq!(
-            resolve_remote_url("https://zcode.z.ai/remote/v4".to_string()).unwrap(),
-            "https://zcode.z.ai/remote/v4"
+            resolved,
+            "https://zcode.z.ai/remote/v4?app_version=4.2.0"
         );
     }
 

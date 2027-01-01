@@ -42,3 +42,9 @@
 ## Comments
 
 - 2027-01-01：建立。本里程碑只修通链路，不含扫码与多账号。
+- 2027-01-01 模拟器验收（Android API 35，截图 + CDP 取证）：
+  - 启动页渲染正常：紫罗兰图标、标题、「打开远程控制」按钮。
+  - 点按钮 → 单 webview 导航到官方 `https://zcode.z.ai/remote/v4` → 未登录正确渲染登录门禁（Sign In To Continue，China/Global 双区 + 授权按钮）。
+  - **重要发现并已修复**：裸 `/remote/v4`（缺 `app_version`）会被官方页面判为 "Mobile Connection Invalid / Missing relay parameters"；resolver 现在自动补 `app_version`（M1 默认 4.2.0，与上游桌面检出一致，M4 改动态获取），单测覆盖。
+  - 诊断通道：debug 构建的 WebView CDP（`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`）；DPR 2.625，`input tap` 需按物理像素换算。
+  - 待真机（用户）：登录流程、会话保持、杀进程重开；返回键 = 退出 App（修订范围，M5 拦截）。
