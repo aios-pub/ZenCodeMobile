@@ -35,10 +35,11 @@ done
 echo "synced $count launcher icon files"
 
 # --- 2) 移除 enableEdgeToEdge（模板行为，导致状态栏遮挡内容）---
+# 用 perl 而非 sed -i：macOS 与 GNU/Linux 的 sed -i 语法不兼容（CI runner 是 GNU sed）。
 MAIN="$GEN/app/src/main/java/dev/zencode/mobile/MainActivity.kt"
 if grep -q 'enableEdgeToEdge' "$MAIN"; then
-  sed -i '' '/enableEdgeToEdge()/d' "$MAIN"
-  sed -i '' '/import androidx.activity.enableEdgeToEdge/d' "$MAIN"
+  perl -i -ne 'print unless /enableEdgeToEdge\(\)/' "$MAIN"
+  perl -i -ne 'print unless /^import androidx\.activity\.enableEdgeToEdge/' "$MAIN"
   echo "removed enableEdgeToEdge() from MainActivity"
 else
   echo "MainActivity already without enableEdgeToEdge"
