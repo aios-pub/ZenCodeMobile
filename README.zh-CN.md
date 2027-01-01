@@ -12,7 +12,7 @@ ZenCode 手机远控独立壳工程：Tauri 2 薄壳（Android + iOS），承载
 
 ```text
 docs/issues/mobile-remote-shell/  迭代计划（00 总览 + M0–M6）
-apps/                             壳应用（M1 起创建）
+apps/                             壳应用 ZenCode（`apps/mobile`）
 spike/                            M0 工具链验证（hello world）
 scripts/env.sh                    构建环境变量（JDK 17 / ANDROID_HOME / NDK_HOME）
 ```

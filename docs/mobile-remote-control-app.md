@@ -30,7 +30,7 @@ Android + iOS 薄壳，承载上游托管的 `/remote/v4` 页面（页面不改�
 - R8 凭据只进 Keychain / Keystore；不写日志、不进二维码、不进剪贴板、不进 URL。日志里的账号标识只用哈希前缀。
 - R9 壳不创建 Agent、Host 或 SSH / WSL / Docker session；不改变桌面 `desktop-continuous` 与手机 `web-remote-replayable` 的 owner 与恢复边界。
 - R10 壳不复刻上游页面的设备列表、最近设备与切换设备逻辑；总览只做跨账号聚合与入口。
-- R11 架构方向：`apps/mobile` 只依赖 `@zcode/ui` 组件与 `@zcode/shared` 类型（以上游仓库公开入口为准），禁止依赖 services / desktop / runtime 实现；Rust 侧只实现 HTTP 设备列表与入口解析，不实现 RPC / bridge 协议。
+- R11 架构方向（2027-01-01 修订）：仓库独立后 `apps/mobile` 采用**自包含 UI**（React + TS，零上游包依赖——跨仓库 pnpm 依赖会拖累上游同步），仅允许类型级参考上游契约；仍然禁止依赖上游 services / desktop / runtime 实现。Rust 侧只实现入口解析与 HTTP 设备列表，不实现 RPC / bridge 协议。
 
 ## 关键流程
 

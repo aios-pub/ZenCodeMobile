@@ -10,12 +10,12 @@
 
 ## 任务
 
-1. 工程接入：`pnpm-workspace.yaml` 增加 `apps/mobile`；`apps/mobile/package.json`（Vite + React + TS）、`vite.config`、`src-tauri`（tauri 2、tauri-build、serde、reqwest + rustls，禁止 openssl 以便交叉编译）。**身份在创建时即定稿（2027-01-01 用户确认统一 zencode，M6 只核对不再改）**：identifier / applicationId / iOS Bundle ID = `dev.zencode.mobile`（对齐桌面 `dev.zencode.app`），productName 与桌面显示名 = `ZenCode`，deep link scheme = `zencode://`。根 `package.json` 增加 `dev:mobile`、`build:mobile`、`test:mobile`（`cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml`）。
+1. 工程接入（修订：仓库独立后不做 pnpm workspace，`apps/mobile` 自带独立 lockfile，与 CI APP_DIR 单目录构建一致）；`apps/mobile/package.json`（Vite + React + TS）、`vite.config`、`src-tauri`（tauri 2、tauri-build、serde、reqwest + rustls，禁止 openssl 以便交叉编译）。启动页图标用上游桌面同款紫罗兰图标（`../ZenCode/packages/desktop/build/icons/1024x1024.png`，`tauri icon` 生成全平台）。**身份在创建时即定稿（2027-01-01 用户确认统一 zencode，M6 只核对不再改）**：identifier / applicationId / iOS Bundle ID = `dev.zencode.mobile`（对齐桌面 `dev.zencode.app`），productName 与桌面显示名 = `ZenCode`，deep link scheme = `zencode://`。根 `package.json` 增加 `dev:mobile`、`build:mobile`、`test:mobile`（`cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml`）。
 2. 导航策略（R6）：`on_navigation` 放行本地 scheme 与 `https:`；拒绝 `http:`（debug 构建的本地 / 局域网除外）、`file:`、`intent:`、`market:`。被拒绝的导航不打开系统浏览器，只提示。
 3. Capability：`local-launcher`（启动页，core 与所需插件权限）。远程页在此阶段不放行任何 IPC。
-4. 启动页：品牌、单一「打开远控」入口、加载态、错误态、重试；复用 `@zcode/ui` 组件与 i18n（zh-CN / en-US），遵循 DESIGN.md；主题跟随系统。
+4. 启动页：品牌、单一「打开远控」入口、加载态、错误态、重试。修订（R11）：自包含简版 UI（zh-CN 文案，内联样式），不引上游组件库；i18n 随 M2 补。
 5. 打开远控：清空槽位（R2）→ 导航 `https://zcode.z.ai/remote/v4`（无 sid）。页面自行完成登录门禁、最近设备直连或设备列表。
-6. 回到启动页：按 01 的 Spike (b) 结论实现（返回键 / 手势 / 叠层关闭）；离开远控页前执行 `clear_script`，再导航回本地页。
+6. 回到启动页（2027-01-01 范围修订）：M1 交付——启动页即 App 入口（杀进程重开即回启动页）；iOS 侧边滑动手势天然按 WebView 历史返回。**Android 返回键拦截延期到 M5**（需自定义 MainActivity 模板 / 插件，本里程碑不加兜底分支），M1 期间 Android 返回键行为 = 退出 App（Spike (b) 实证）。`clear_script` 属 M3 槽位能力，M1 尚无槽位。
 7. 遮罩：按 01 的 Spike (a) 结论实现。远控页加载期间启动页保持可见，避免白屏与登录门禁闪现。
 8. 架构治理：按 `.agents/skills/architecture-governance/SKILL.md` 登记新模块边界（R11）；`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 纳入本模块。
 

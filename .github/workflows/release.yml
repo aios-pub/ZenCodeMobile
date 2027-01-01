@@ -1,6 +1,6 @@
 # 发版流水线：Android APK（aarch64）+ iOS 模拟器 .app，tag 推送时创建 GitHub Release。
 # 说明：
-# - APP_DIR 目前指向 spike/hello（M0 spike 工程）；apps/mobile 落地后改为 apps/mobile 或用 dispatch 输入切换。
+# - APP_DIR 默认 apps/mobile（正式壳应用）；dispatch 可切换到 spike/hello。
 # - Android 当前出 debug 签名 APK（可直接安装）；正式 release 签名（keystore secrets）按 07 在 M6 落地。
 # - iOS 只出模拟器 .app（免签名）；真机 TestFlight 需 Apple 证书，M6 处理。
 name: release
@@ -11,7 +11,7 @@ on:
       app_dir:
         description: "要构建的 Tauri 工程目录"
         required: false
-        default: "spike/hello"
+        default: "apps/mobile"
   push:
     tags:
       - "v*"
@@ -23,7 +23,7 @@ jobs:
   android:
     runs-on: ubuntu-latest
     env:
-      APP_DIR: ${{ github.event.inputs.app_dir || 'spike/hello' }}
+      APP_DIR: ${{ github.event.inputs.app_dir || 'apps/mobile' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -82,7 +82,7 @@ jobs:
   ios:
     runs-on: macos-latest
     env:
-      APP_DIR: ${{ github.event.inputs.app_dir || 'spike/hello' }}
+      APP_DIR: ${{ github.event.inputs.app_dir || 'apps/mobile' }}
     steps:
       - uses: actions/checkout@v4
 

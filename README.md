@@ -12,7 +12,7 @@ Standalone mobile shell for ZenCode phone remote control: a thin Tauri 2 app (An
 
 ```text
 docs/issues/mobile-remote-shell/  iteration plan (00 overview + M0–M6)
-apps/                             shell app (created in M1)
+apps/                             the shell app (`apps/mobile`, ZenCode)
 spike/                            M0 toolchain validation (hello world)
 scripts/env.sh                    build env vars (JDK 17 / ANDROID_HOME / NDK_HOME)
 ```
