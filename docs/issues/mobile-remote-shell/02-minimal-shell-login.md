@@ -10,7 +10,7 @@
 
 ## 任务
 
-1. 工程接入：`pnpm-workspace.yaml` 增加 `apps/mobile`；`apps/mobile/package.json`（Vite + React + TS）、`vite.config`、`src-tauri`（tauri 2、tauri-build、serde、reqwest + rustls，禁止 openssl 以便交叉编译）。根 `package.json` 增加 `dev:mobile`、`build:mobile`、`test:mobile`（`cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml`）。
+1. 工程接入：`pnpm-workspace.yaml` 增加 `apps/mobile`；`apps/mobile/package.json`（Vite + React + TS）、`vite.config`、`src-tauri`（tauri 2、tauri-build、serde、reqwest + rustls，禁止 openssl 以便交叉编译）。**身份在创建时即定稿（2027-01-01 用户确认统一 zencode，M6 只核对不再改）**：identifier / applicationId / iOS Bundle ID = `dev.zencode.mobile`（对齐桌面 `dev.zencode.app`），productName 与桌面显示名 = `ZenCode`，deep link scheme = `zencode://`。根 `package.json` 增加 `dev:mobile`、`build:mobile`、`test:mobile`（`cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml`）。
 2. 导航策略（R6）：`on_navigation` 放行本地 scheme 与 `https:`；拒绝 `http:`（debug 构建的本地 / 局域网除外）、`file:`、`intent:`、`market:`。被拒绝的导航不打开系统浏览器，只提示。
 3. Capability：`local-launcher`（启动页，core 与所需插件权限）。远程页在此阶段不放行任何 IPC。
 4. 启动页：品牌、单一「打开远控」入口、加载态、错误态、重试；复用 `@zcode/ui` 组件与 i18n（zh-CN / en-US），遵循 DESIGN.md；主题跟随系统。

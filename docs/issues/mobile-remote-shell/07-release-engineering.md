@@ -10,7 +10,7 @@
 
 ## 任务
 
-1. 身份：`applicationId = dev.zencode.mobile`（对齐桌面 `dev.zencode.app`）、productName `ZenCode`、图标复用桌面紫罗兰图标集（`4ae556e8`）；iOS Bundle ID 同步。
+1. 身份核对：applicationId / iOS Bundle ID = `dev.zencode.mobile`、productName = `ZenCode` 已于 M1 创建时定稿（00 Comments 2027-01-01 确认），本里程碑只核对并补齐发布侧差异：图标复用桌面紫罗兰图标集（`4ae556e8`）、启动图与通知图标。
 2. 版本：跟随根 `package.json` 的 `version`；`versionCode` 由 `major * 1_000_000 + minor * 1_000 + patch` 派生，写入构建脚本，避免手工维护。
 3. 签名：本地 keystore 存放于仓库外，`key.properties` 加入 `.gitignore`；Android release 开启 minify 与 proguard；iOS 配置团队与证书。签名材料不进日志、不进文档。
 4. 构建：本地 `tauri android build`（APK，必要时 AAB）与 `tauri ios build`（TestFlight）。CI 使用 `tauri-apps/tauri-action`，视 GitHub 连通性决定是否在本里程碑内落地；未落地则记录构建命令与耗时。
