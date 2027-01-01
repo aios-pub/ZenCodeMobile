@@ -36,6 +36,14 @@
 
 3–4 人日。
 
+## 进度记录（2027-01-01，任务 3 签名提前落地，版本 0.6.2-alpha）
+
+- **触发**：用户真机覆盖安装 v0.6.1-alpha 失败（"软件包与现有软件包存在冲突/签名异常"）——debug 签名每次 CI 构建不同（runner 一次性调试密钥），同包名覆盖必然冲突。签名任务由 M6 提前。
+- **实现**：正式 keystore 生成于仓库外（`/Volumes/PSSD/dev/tools/zencagemobile-signing/`，**密码在同目录 CREDENTIALS.txt，必须备份——丢失则 App 永远无法更新**）；`apps/mobile/scripts/patch-release-signing.py` 由 post-android-init 调用，向 gen 的 build.gradle.kts 注入读 `ZENCODE_KEYSTORE_FILE/PASSWORD/ALIAS/PASSWORD` 环境变量的 signingConfig；本地构建 export 四个环境变量。
+- **CI**：GitHub Secrets（ZENCODE_KEYSTORE_BASE64/PASSWORD/ALIAS/PASSWORD）已设置；workflow Android job 在 Secrets 存在时构建 **release 签名 APK**（产物名无 -debug 后缀），缺失时退回 debug 签名（保底）。
+- **本地验证**：签名 release APK 构建（9.4MB，release 优化）→ apksigner verify 证书 CN=ZenCode Mobile → 模拟器卸载后安装 + 启动正常。
+- **迁移说明**：从 debug 包升级需**先卸载一次**（签名不同）；此后 v0.6.2-alpha 起所有版本固定签名，覆盖升级无忧。gen 注入坑：`tauri android build` 会将 gen 与 target/mobile 缓存同步（模板升级 targetSdk 35→37 时重置过 gen），patch 修复后需清 `src-tauri/target/mobile` 缓存重放；Kotlin `storeFile = file(storeFile)` 自赋值（val）编译错误已改 `storeFilePath`。
+
 ## Comments
 
 - 2027-01-01：建立。`com.example.*` 不能上架 Google Play，applicationId 必须在本里程碑前确定。

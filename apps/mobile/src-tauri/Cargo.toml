@@ -1,6 +1,6 @@
 [package]
 name = "mobile"
-version = "0.6.1-alpha"
+version = "0.6.2-alpha"
 description = "ZenCode mobile remote-control shell"
 authors = ["Jing.Li"]
 edition = "2024"

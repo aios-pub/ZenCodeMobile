@@ -1,7 +1,7 @@
 # 发版流水线：Android APK（aarch64）+ iOS 模拟器 .app，tag 推送时创建 GitHub Release。
 # 说明：
 # - APP_DIR 默认 apps/mobile（正式壳应用）；dispatch 可切换到 spike/hello。
-# - Android 当前出 debug 签名 APK（可直接安装）；正式 release 签名（keystore secrets）按 07 在 M6 落地。
+# - Android 出 release 签名 APK（GitHub Secrets 注入固定 keystore；secrets 缺失时退回 debug 签名）。
 # - iOS 只出模拟器 .app（免签名）；真机 TestFlight 需 Apple 证书，M6 处理。
 name: release
 
@@ -59,20 +59,46 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         run: pnpm install --frozen-lockfile
 
-      - name: 构建 Android（aarch64, debug 可安装包）
+      - name: 准备签名密钥（GitHub Secrets；缺失时退回 debug 签名）
+        env:
+          ZENCODE_KEYSTORE_BASE64: ${{ secrets.ZENCODE_KEYSTORE_BASE64 }}
+          ZENCODE_KEYSTORE_PASSWORD: ${{ secrets.ZENCODE_KEYSTORE_PASSWORD }}
+          ZENCODE_KEY_ALIAS: ${{ secrets.ZENCODE_KEY_ALIAS }}
+          ZENCODE_KEY_PASSWORD: ${{ secrets.ZENCODE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ZENCODE_KEYSTORE_BASE64" ]; then
+            echo "$ZENCODE_KEYSTORE_BASE64" | base64 -d > /tmp/zencagemobile.keystore
+            {
+              echo "ZENCODE_KEYSTORE_FILE=/tmp/zencagemobile.keystore"
+              echo "ZENCODE_KEYSTORE_PASSWORD=$ZENCODE_KEYSTORE_PASSWORD"
+              echo "ZENCODE_KEY_ALIAS=$ZENCODE_KEY_ALIAS"
+              echo "ZENCODE_KEY_PASSWORD=$ZENCODE_KEY_PASSWORD"
+              echo "SIGN_MODE=release"
+            } >> "$GITHUB_ENV"
+          else
+            echo "SIGN_MODE=debug" >> "$GITHUB_ENV"
+          fi
+
+      - name: 构建 Android（aarch64）
         working-directory: ${{ env.APP_DIR }}
         run: |
           pnpm exec tauri android init
-          # init 后修正两个模板偏差：启动图标覆盖 + 移除 enableEdgeToEdge 避免状态栏遮挡（见脚本注释）
+          # init 后修正模板偏差：图标覆盖 + 避让系统栏 + deep link filter + release 签名注入（见脚本注释）
           bash scripts/post-android-init.sh
-          pnpm exec tauri android build --debug --target aarch64
+          if [ "$SIGN_MODE" = "release" ]; then
+            pnpm exec tauri android build --target aarch64
+          else
+            pnpm exec tauri android build --debug --target aarch64
+          fi
 
       - name: 收集 APK
         run: |
           mkdir -p dist
           VERSION="${GITHUB_REF_NAME#v}"
+          SUFFIX=""
+          [ "$SIGN_MODE" = "debug" ] && SUFFIX="-debug"
           SRC=$(find "${APP_DIR}/src-tauri/gen/android/app/build/outputs/apk" -name '*.apk' | head -1)
-          cp "$SRC" "dist/ZenCodeMobile-${VERSION}-android-aarch64-debug.apk"
+          cp "$SRC" "dist/ZenCodeMobile-${VERSION}-android-aarch64${SUFFIX}.apk"
           ls -lh dist
 
       - uses: actions/upload-artifact@v4

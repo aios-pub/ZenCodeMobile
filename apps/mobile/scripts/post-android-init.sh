@@ -34,6 +34,9 @@ for dir in "$SRC"/mipmap-*dpi; do
 done
 echo "synced $count launcher icon files"
 
+# --- 1.4) release 签名注入（读 ZENCODE_KEYSTORE_* 环境变量；见 patch-release-signing.py 注释）
+python3 "$(dirname "$0")/patch-release-signing.py" "$GEN/app/build.gradle.kts"
+
 # --- 1.5) 返回键接管：TauriActivity 把 WryActivity.handleBackNavigation 关掉了，
 # 模板行为导致按返回直接退出 App。打开后 = webview 可后退则 goBack（远控页 → 启动页），
 # 不可后退（已在启动页）则 finish。
