@@ -15,7 +15,9 @@
 
 - Node 版本随本机 Node 24；包管理用 pnpm；Rust 工具链走 `~/.cargo`（rsproxy 已配置）。构建环境变量统一由 `scripts/env.sh` 提供（JDK 17、ANDROID_HOME、NDK_HOME），不在文档中散落绝对路径。
 - Rust 改动必须跑 `cargo test --manifest-path apps/<app>/src-tauri/Cargo.toml` 与 `cargo clippy -- -D warnings`；前端改动必须跑 `pnpm typecheck`、`pnpm lint`。真实结果如实报告，已有失败不写成通过。
-- 真机验收项未执行时保持未勾选并标注原因，不以模拟器通过冒充真机结果。
+- **Tauri v2 ACL 三件套（已三次踩坑）**：新增 app 命令必须同时改三处——`invoke_handler` 注册、`build.rs` 的 `AppManifest::commands`（自动生成 `allow-<命令连字符化>` 权限，无 `app:` 前缀）、capability 的 `permissions`；缺一即 "not allowed / Command not found"。移动专属插件 crate 通常是 `#![cfg(mobile)]`，注册行必须包 `#[cfg(mobile)]` 块并配 `#[allow(unused_mut)]`。
+- **gen/ 是每次 init 重新生成的**：任何对 `src-tauri/gen/**` 的修改都必须落进 `apps/mobile/scripts/post-android-init.sh`（图标同步、enableEdgeToEdge 移除等），该脚本在本地与 CI 的 init 之后、build 之前运行；脚本必须跨平台（macOS `sed -i ''` 在 GNU/Linux 不兼容，用 perl）。
+- 真机验收项未执行时保持未勾选并标注原因，不以模拟器通过冒充真机结果。模拟器诊断通道：debug 构建 CDP（`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`）；模板应用无 `window.__TAURI__`，IPC 走 `window.__TAURI_INTERNALS__.invoke`；`input tap` 用物理像素且键盘弹出会重排视口。
 - 修复 bug 时用中文注释说明原因和依据；发现设计缺陷先与用户对齐，不加兜底分支。
 - 凭据（JWT、access token、keystore）不进日志、不进文档、不进提交。`key.properties` 与 keystore 必须在 `.gitignore` 内。
 - 提交信息用英文、遵循 Conventional Commits（`feat/fix/docs/chore/ci/refactor(scope): summary`）；README 双语（英文主文档 + README.zh-CN.md），spec / issue 工作文档保持中文。
