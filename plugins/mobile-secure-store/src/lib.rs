@@ -13,10 +13,9 @@ use tauri::plugin::Builder;
 #[cfg(target_os = "android")]
 use tauri::plugin::PluginHandle;
 #[cfg(target_os = "android")]
-use tauri::Wry;
-#[cfg(target_os = "android")]
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, Runtime};
+use tauri::Wry;
+use tauri::Manager;
 
 #[cfg(target_os = "android")]
 const PLUGIN_IDENTIFIER: &str = "dev.zencode.mobile.securestore";
@@ -43,6 +42,8 @@ enum Inner {
     #[cfg(target_os = "ios")]
     Keychain { key: [u8; 32] },
     /// 平台安全存储不可用（初始化失败等）：读写均为无操作，调用方回落明文。
+    /// 仅 iOS 钥匙串初始化失败时构造（Android 恒为 KeyStore 路径）。
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
     Plain,
 }
 
@@ -52,6 +53,7 @@ pub struct SecureStore {
 }
 
 /// 密文容器格式：[len: u16 BE][nonce/iv][ciphertext(含 GCM tag)]，两侧平台一致。
+#[cfg(target_os = "ios")]
 fn read_container(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
     if bytes.len() < 2 {
         return Err("ciphertext too short".into());
@@ -65,6 +67,7 @@ fn read_container(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
     Ok((nonce, ct))
 }
 
+#[cfg(target_os = "ios")]
 fn write_container(nonce: &[u8], ct: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(2 + nonce.len() + ct.len());
     out.push(((nonce.len() as u16) >> 8) as u8);
@@ -76,7 +79,7 @@ fn write_container(nonce: &[u8], ct: &[u8]) -> Vec<u8> {
 
 impl SecureStore {
     /// 读密文文件并解密；文件不存在/平台不可用返回 None（调用方走明文 legacy 迁移）。
-    pub fn read_file(&self, path: &Path, #[cfg_attr(target_os = "ios", allow(unused_variables))] name: &str) -> Result<Option<String>, String> {
+    pub fn read_file(&self, #[cfg_attr(target_os = "android", allow(unused_variables))] path: &Path, #[cfg_attr(target_os = "ios", allow(unused_variables))] name: &str) -> Result<Option<String>, String> {
         match &self.inner {
             #[cfg(target_os = "android")]
             Inner::Android { plugin_handle } => Ok(plugin_handle
@@ -86,7 +89,8 @@ impl SecureStore {
                         name,
                         content: "",
                     },
-                )?
+                )
+                .map_err(|e| e.to_string())?
                 .content),
             #[cfg(target_os = "ios")]
             Inner::Keychain { key } => {
@@ -102,7 +106,7 @@ impl SecureStore {
 
     /// 加密并写文件。Android：Kotlin 侧落 filesDir/secure/<name>（path 仅用于迁移清理）。
     /// iOS：密文直接覆写 path（同一文件明文/密文互换，迁移语义一致）。
-    pub fn write_file(&self, path: &Path, #[cfg_attr(target_os = "ios", allow(unused_variables))] name: &str, content: &str) -> Result<(), String> {
+    pub fn write_file(&self, #[cfg_attr(target_os = "android", allow(unused_variables))] path: &Path, #[cfg_attr(target_os = "ios", allow(unused_variables))] name: &str, content: &str) -> Result<(), String> {
         match &self.inner {
             #[cfg(target_os = "android")]
             Inner::Android { plugin_handle } => plugin_handle
@@ -150,7 +154,8 @@ fn ios_decrypt(key: &[u8; 32], nonce: &[u8], ct: &[u8]) -> Result<String, String
     String::from_utf8(pt).map_err(|e| format!("aes-gcm utf8: {e}"))
 }
 
-pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+/// 应用私有插件：绑定 Wry（SecureStore 持有具体 PluginHandle<Wry>，不随运行时泛化）。
+    pub fn init() -> tauri::plugin::TauriPlugin<Wry> {
     Builder::new("mobile-secure-store")
         .setup(|_app, #[cfg_attr(target_os = "ios", allow(unused_variables))] api| {
             #[cfg(target_os = "android")]

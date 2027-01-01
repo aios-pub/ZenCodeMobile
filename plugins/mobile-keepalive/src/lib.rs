@@ -3,7 +3,7 @@
 //! 真正的恢复仍由官方页面 replayable 语义完成，本插件不承载业务状态。
 #![cfg(mobile)]
 
-use tauri::plugin::{Builder, PluginHandle};
+use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Manager, Runtime};
 
 #[cfg(target_os = "android")]
@@ -15,13 +15,16 @@ pub struct KeepAliveHandle<R: Runtime> {
 }
 
 impl<R: Runtime> KeepAliveHandle<R> {
-    pub fn stop(&self) -> Result<(), tauri::Error> {
-        self.plugin_handle.run_mobile_plugin::<()>("keepaliveStop", ())
+    /// run_mobile_plugin 的错误类型是 PluginInvokeError（非 tauri::Error），统一映射为 String。
+    pub fn stop(&self) -> Result<(), String> {
+        self.plugin_handle
+            .run_mobile_plugin::<()>("keepaliveStop", ())
+            .map_err(|e| e.to_string())
     }
 }
 
 /// 停保活：无句柄（未初始化 / iOS 未实现）时为无操作。
-pub fn stop<R: Runtime, M: Manager<R>>(manager: &M) -> Result<(), tauri::Error> {
+pub fn stop<R: Runtime, M: Manager<R>>(manager: &M) -> Result<(), String> {
     if let Some(state) = manager.try_state::<KeepAliveHandle<R>>() {
         state.stop()
     } else {
