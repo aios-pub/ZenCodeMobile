@@ -5,9 +5,10 @@
 #    gen/ 缺 adaptive 定义，API 26+ 启动器把 ic_launcher.png 按 legacy 图标缩小套边框，
 #    真机表现为图标四边大量空白（2027-01-01 真机反馈）；PNG 几何由
 #    scripts/normalize-android-icons.py 预先规范化（legacy 全出血、foreground 占 72dp 可视窗）。
-# 2. 避让系统栏：模板 MainActivity 显式调用 enableEdgeToEdge()，WebView 内容会顶进状态栏
-#    （时钟压住远控页顶栏）。官方页面为浏览器设计、无法自行避让，壳内移除该调用，
-#    恢复"系统栏不与内容重叠"的常规行为。M5 若做 insets-aware 再评估重新启用。
+# 2. 避让系统栏：targetSdk 35+ 强制 edge-to-edge——仅移除模板的 enableEdgeToEdge()
+#    在真机（Android 15+）上不够，WebView 内容仍顶进状态栏（2027-01-01 真机反馈）。
+#    现按系统栏 inset 给窗口内容根视图打 padding（1.6），恢复"系统栏不与内容重叠"。
+#    官方页面为浏览器设计、无法自行避让；M5 若做 insets-aware 再评估重新启用。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,6 +57,39 @@ if ! grep -q 'handleBackNavigation' "$MAIN"; then
   echo "enabled handleBackNavigation in MainActivity"
 else
   echo "handleBackNavigation already present"
+fi
+
+# --- 1.6) 系统栏避让：targetSdk 35+ 强制 edge-to-edge，仅移除 enableEdgeToEdge()
+# 不够（真机内容顶进状态栏）。对窗口内容根视图按系统栏 inset 打 padding，
+# 前向兼容（不依赖已废弃的 opt-out 主题属性）。锚点 = super.onCreate 行，幂等。
+if ! grep -q 'setOnApplyWindowInsetsListener' "$MAIN"; then
+  python3 - "$MAIN" <<'PYEOF'
+import re
+import sys
+path = sys.argv[1]
+with open(path) as f:
+    src = f.read()
+insets_block = '''
+    // targetSdk 35+ 强制 edge-to-edge：仅移除模板调用不够，WebView
+    // 内容仍顶进状态栏（真机反馈 2027-01-01）。按系统栏 inset 打 padding 避让。
+    // 注：本注释不含模板调用字样，避免被第 2 步的按行删除误伤。'''
+    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
+      findViewById<android.view.View>(android.R.id.content),
+    ) { v, insets ->
+      val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      insets
+    }'''
+pattern = r'(super\.onCreate\(savedInstanceState\))'
+src, n = re.subn(pattern, lambda m: m.group(1) + "\n" + insets_block, src, count=1)
+if n != 1:
+    sys.exit("super.onCreate anchor not found in MainActivity")
+with open(path, "w") as f:
+    f.write(src)
+print("system-bar insets padding added to MainActivity")
+PYEOF
+else
+  echo "insets padding already present"
 fi
 
 # --- 1.7) deep link intent-filter：tauri-plugin-deep-link 在 Android 需要静态声明

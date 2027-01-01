@@ -121,3 +121,10 @@
 - **v0.7.5-alpha 诊断回报（用户截图）**：状态栏显示「已分析 691 帧 · UnsupportedOperationException: This luminance source does not support rotation by 90 degrees.」——`PlanarYUVLuminanceSource` **不支持旋转**（基类直接抛异常），该设备 `rotationDegrees=90/270`，每帧在解码前抛异常，691 帧 0 次进入解码器。同时证明：rewind/分辨率/分析管线全部正常（帧数健康滚动）。
 - **修复**：QR 三个定位图案天然支持任意 90° 朝向，**去掉帧旋转**，直接解码原始 Y 平面（同帧数据、同解码器）。取景页另补 280dp 圆角描边取景框（纯瞄准参考，解码与框位置无关——回答用户"没有取码框有影响吗"：不影响识别，只影响对准体验）。
 - **待真机（用户）**：重扫码——预期 Toast →「已识别，正在处理…」→ 直连。
+
+## 真机反馈修复：远控页顶进状态栏（2027-01-01，v0.7.7-alpha）
+
+- **现象（用户截图，扫码链路已通、直连成功后的新反馈）**：远控页（桌面同款任务列表 UI）顶栏紧贴状态栏。
+- **根因**：targetSdk 35+ **强制 edge-to-edge**——此前「移除模板 enableEdgeToEdge()」的方案只在模拟器/旧 targetSdk 上有效，真机上系统仍全屏布局，内容顶进系统栏（02 修订注记的「M5 若做 insets-aware 再评估」提前到来了）。
+- **修复**：`post-android-init.sh` 新增 1.6 补丁——MainActivity `onCreate` 对窗口内容根视图（`android.R.id.content`）挂 `ViewCompat.setOnApplyWindowInsetsListener`，按 `systemBars()` inset 打四周 padding（前向兼容，不依赖已废弃的 opt-out 主题属性；启动页与远控页统一受益；Web 端 CSS `safe-area-inset` 随之归零，不会双重避让）。幂等锚点 `super.onCreate`，跨平台 python 写法。
+- **待真机（用户）**：状态栏与内容分离、底部手势条不压内容。
