@@ -151,3 +151,5 @@ Rust：对每个未过期账号并行 GET /api/v1/remote/device
 
 - 2027-01-01：调查结论。线上探测：`/remote` → 307 → `/cn/remote` → 404，`/remote/v4` → 200，`GET /api/v1/remote/device` 无 JWT → 401。现有壳的登录阻断见 `packages/android/app/src/main/java/com/example/zcode_mobile/ui/RemoteControlApp.kt` 的 `shouldOverrideUrlLoading` 与 `RemoteControlUrlPolicy.kt` 的 `/remote` 前缀限制。桌面端已有向内嵌 WebView 注入同组凭据键的先例：`packages/ui/src/settings/model-provider-section/codingPlanEmbeddedWebview.ts`。本计划只含文档，未改代码。
 - 2027-01-01：用户确认**统一 zencode 身份**：applicationId / iOS Bundle ID `dev.zencode.mobile`（对齐桌面 `dev.zencode.app`）、productName 与桌面显示名 `ZenCode`、deep link scheme `zencode://`。仓库目录与 GitHub 远端同名 `ZenCodeMobile`，仅为代码托管命名，与应用身份无关。身份在 M1 工程创建时即定稿（02 任务 1），M6 只核对签名 / 版本 / 图标，不再改身份。代码已推送 `github.com/aios-pub/ZenCodeMobile`，发版走 `.github/workflows/release.yml`（tag 触发）。
+
+- 2027-01-02：定位表述更新（用户确认）：本项目为 **ZCode 非官方手机远程控制客户端**。上游 [aios-pub/zcode](https://github.com/aios-pub/zcode) 的 `zencode` 分支支持同一台电脑登录两个 ZCode 账号，本应用的「多账号保险箱 × 多设备控制」即为此场景定制。README 双语已按此重写（含 zencode 分支说明、功能、构建门禁、桌面自打包定位）；GitHub 仓库 description 同步更新。桌面版定位不变：用户可自行打包、非项目目标。
