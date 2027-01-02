@@ -6,6 +6,12 @@ English | [简体中文](README.zh-CN.md)
 
 > **Disclaimer**: community-built client, not affiliated with Z.AI / BigModel / ZCode. The remote-control page itself is the **official hosted one, unmodified** — the shell never repackages or caches it.
 
+## Screenshots
+
+| Launcher — multi-account vault | One-tap lossless account switch |
+| :---: | :---: |
+| <img src="docs/screenshots/launcher.png" width="300" alt="Launcher: accounts with status badges, computers overview, quick connect" /> | <img src="docs/screenshots/account-switcher.png" width="300" alt="Native account picker on the remote page: current badge, re-auth badge, add account" /> |
+
 ## Why this exists
 
 - The official `/remote/v4` page is browser-oriented: background tabs get frozen by the OS, there is no app entry point, and the page holds **one credential at a time**.
