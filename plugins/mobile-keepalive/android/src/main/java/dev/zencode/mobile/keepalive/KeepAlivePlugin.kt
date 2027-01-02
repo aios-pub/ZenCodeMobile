@@ -7,16 +7,21 @@ package dev.zencode.mobile.keepalive
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.util.Log
 import android.util.TypedValue
+import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
-import android.util.Log
 import android.widget.Toast
 import app.tauri.PermissionState
 import app.tauri.annotation.Command
@@ -28,6 +33,7 @@ import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import org.json.JSONArray
 
 // plain Jackson（无 kotlin 模块）无法构造 data class：改无参构造 + var 字段，
 // 依赖 mapper 的 FIELD/ANY 可见性与 Channel 反序列化器。
@@ -47,6 +53,25 @@ class DebugToastArgs {
     var msg: String = ""
 }
 
+// 账号选择器参数。账号列表是 JSON 数组字符串（Rust 侧 serde camelCase → accountsJson），
+// Kotlin 用 org.json 解析，避开 plain Jackson 对泛型字段的反序列化。@InvokeArg 同上。
+@InvokeArg
+class AccountPickerArgs {
+    var accountsJson: String = "[]"
+    var current: String? = null
+}
+
+private data class PickerItem(
+    val id: String,
+    val name: String,
+    val provider: String,
+    val expired: Boolean,
+)
+
+// 选择器配色（对齐官方远控页深色主题与 chip 紫色）
+private const val PICKER_ACCENT = 0xFFB9A8FF.toInt()
+private const val PICKER_TEXT = 0xFF9A9A9E.toInt()
+
 @TauriPlugin(
     permissions = [
         Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")
@@ -57,6 +82,7 @@ class KeepAlivePlugin(private val activity: Activity) : Plugin(activity) {
     private var permissionInvoke: Invoke? = null
     private var chip: TextView? = null
     private var switcherHandler: Channel? = null
+    private var picker: AlertDialog? = null
 
     @Command
     fun requestNotificationPermission(invoke: Invoke) {
@@ -129,12 +155,8 @@ class KeepAlivePlugin(private val activity: Activity) : Plugin(activity) {
                 )
                 elevation = 6 * density
                 setOnClickListener {
-                    val handler = switcherHandler
-                    if (handler != null) {
-                        val payload = JSObject()
-                        payload.put("tapped", true)
-                        handler.send(payload)
-                    }
+                    // 点击 → 通知 Rust 读保险箱并弹原生账号选择器（不离开远控页）
+                    sendSwitcher { put("tapped", true) }
                 }
             }
             val params = FrameLayout.LayoutParams(
@@ -159,7 +181,170 @@ class KeepAlivePlugin(private val activity: Activity) : Plugin(activity) {
         activity.runOnUiThread {
             chip?.let { (it.parent as? ViewGroup)?.removeView(it) }
             chip = null
+            picker?.dismiss()
+            picker = null
         }
         invoke.resolve()
+    }
+
+    // 原生账号选择器：深色 Material 对话框覆盖在远控页上（不导航）。列出保险箱账号
+    // （当前标记 / 过期徽章）+「添加账号」+「取消」；选中经 Channel 回 Rust 走
+    // connect_account（应用槽位 → 该账号电脑列表），取消则原地不动。
+    @Command
+    fun showAccountPicker(invoke: Invoke) {
+        val args = try {
+            invoke.parseArgs(AccountPickerArgs::class.java)
+        } catch (e: Exception) {
+            Log.e("chip", "showAccountPicker parseArgs failed: $e")
+            invoke.reject("picker-parse: ${e.message}")
+            return
+        }
+        val items = try {
+            val arr = JSONArray(args.accountsJson)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                PickerItem(
+                    id = o.optString("id"),
+                    name = o.optString("name"),
+                    provider = o.optString("provider"),
+                    expired = o.optBoolean("expired"),
+                )
+            }
+        } catch (e: Exception) {
+            Log.e("chip", "accountsJson parse failed: $e")
+            invoke.reject("picker-json: ${e.message}")
+            return
+        }
+        val current = args.current
+        activity.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            picker?.dismiss()
+            val density = activity.resources.displayMetrics.density
+            val ctx = ContextThemeWrapper(activity, android.R.style.Theme_Material_Dialog)
+            val root = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding((20 * density).toInt(), (16 * density).toInt(), (20 * density).toInt(), (4 * density).toInt())
+            }
+            root.addView(TextView(ctx).apply {
+                text = "选择账号"
+                setTextColor(Color.WHITE)
+                setTypeface(typeface, Typeface.BOLD)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setPadding(0, 0, 0, (12 * density).toInt())
+            })
+            if (items.isEmpty()) {
+                root.addView(TextView(ctx).apply {
+                    text = "还没有保存的账号，先添加一个。"
+                    setTextColor(PICKER_TEXT)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setPadding(0, 0, 0, (12 * density).toInt())
+                })
+            }
+            for (item in items) {
+                val subtitle = buildString {
+                    append(item.provider)
+                    if (item.expired) append(" · 需重新登录")
+                }
+                root.addView(
+                    pickerRow(
+                        ctx = ctx,
+                        density = density,
+                        title = item.name,
+                        subtitle = subtitle,
+                        badge = if (item.id == current) "当前" else null,
+                        titleColor = Color.WHITE,
+                    ) {
+                        picker?.dismiss()
+                        picker = null
+                        sendSwitcher { put("id", item.id) }
+                    },
+                )
+            }
+            root.addView(
+                pickerRow(
+                    ctx = ctx,
+                    density = density,
+                    title = "＋ 添加账号",
+                    subtitle = "登录另一个账号，不影响已保存的账号",
+                    badge = null,
+                    titleColor = PICKER_ACCENT,
+                ) {
+                    picker?.dismiss()
+                    picker = null
+                    sendSwitcher { put("add", true) }
+                },
+            )
+            val dialog = AlertDialog.Builder(ctx)
+                .setView(root)
+                .setNegativeButton("取消") { d, _ -> d.dismiss() }
+                .create()
+            dialog.setOnDismissListener { picker = null }
+            picker = dialog
+            dialog.show()
+            Log.d("chip", "account picker shown: ${items.size} account(s), current=$current")
+        }
+        invoke.resolve()
+    }
+
+    /** 经 switcherShow 传入的 Channel 向 Rust 回传一条消息（无句柄时忽略）。 */
+    private fun sendSwitcher(build: JSObject.() -> Unit) {
+        val handler = switcherHandler ?: return
+        val payload = JSObject()
+        payload.build()
+        handler.send(payload)
+    }
+
+    /** 选择器行：标题（+ 可选徽章）与副标题，整行可点、带水波纹。 */
+    private fun pickerRow(
+        ctx: Context,
+        density: Float,
+        title: String,
+        subtitle: String,
+        badge: String?,
+        titleColor: Int,
+        onClick: () -> Unit,
+    ): View {
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            val out = TypedValue()
+            ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, out, true)
+            setBackgroundResource(out.resourceId)
+            setPadding((12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt())
+        }
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(ctx).apply {
+            text = title
+            setTextColor(titleColor)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        })
+        if (badge != null) {
+            header.addView(TextView(ctx).apply {
+                text = badge
+                setTextColor(PICKER_ACCENT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                background = GradientDrawable().apply {
+                    cornerRadius = 8 * density
+                    setColor(0x33B9A8FF)
+                }
+                setPadding((8 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { marginStart = (8 * density).toInt() }
+            })
+        }
+        row.addView(header)
+        row.addView(TextView(ctx).apply {
+            text = subtitle
+            setTextColor(PICKER_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, (2 * density).toInt(), 0, 0)
+        })
+        row.setOnClickListener { onClick() }
+        return row
     }
 }

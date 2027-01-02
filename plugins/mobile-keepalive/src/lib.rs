@@ -49,11 +49,39 @@ impl<R: Runtime> KeepAliveHandle<R> {
             .run_mobile_plugin::<()>("debugToast", DebugToastArgs { msg })
             .map_err(|e| e.to_string())
     }
+
+    /// 在远控页弹原生账号选择器（不离开当前页面）；选择结果经 switcherShow 传入的
+    /// 同一 Channel 回 Rust：{"id"} 选中账号 / {"add"} 添加账号 / {"cancel"} 取消。
+    pub fn show_account_picker(
+        &self,
+        accounts_json: &str,
+        current: Option<&str>,
+    ) -> Result<(), String> {
+        self.plugin_handle
+            .run_mobile_plugin::<()>(
+                "showAccountPicker",
+                AccountPickerArgs {
+                    accounts_json,
+                    current,
+                },
+            )
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[derive(Serialize)]
 struct DebugToastArgs<'a> {
     msg: &'a str,
+}
+
+/// 账号选择器参数。账号列表用 JSON 数组**字符串**而非嵌套 List：plain Jackson 对泛型
+/// 字段的反序列化依赖 Signature 属性，R8 下行为不确定；Kotlin 侧用 org.json 解析最稳。
+/// rename_all(camelCase) 对齐 Kotlin 侧字段名 accountsJson。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountPickerArgs<'a> {
+    accounts_json: &'a str,
+    current: Option<&'a str>,
 }
 
 /// 停保活：无句柄（未初始化 / iOS 未实现）时为无操作。
@@ -92,6 +120,19 @@ pub fn debug_toast<R: Runtime, M: Manager<R>>(manager: &M, msg: &str) -> Result<
         state.debug_toast(msg)
     } else {
         Err("keepalive handle missing".into())
+    }
+}
+
+/// 弹原生账号选择器：无句柄（iOS 未实现）时为无操作。
+pub fn show_account_picker<R: Runtime, M: Manager<R>>(
+    manager: &M,
+    accounts_json: &str,
+    current: Option<&str>,
+) -> Result<(), String> {
+    if let Some(state) = manager.try_state::<KeepAliveHandle<R>>() {
+        state.show_account_picker(accounts_json, current)
+    } else {
+        Ok(())
     }
 }
 

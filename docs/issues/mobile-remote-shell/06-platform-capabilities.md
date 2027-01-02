@@ -77,6 +77,7 @@ M1/M2 真机使用后用户要求"已建立的连接切后台不重连"，故任
 ## 远控页悬浮「切换账号」chip（2027-01-02，v0.7.10-alpha）
 
 - **背景（用户反馈）**：官方页面自带的「切换账号」弹窗语义为退出网页端当前账号再回登录页（上游行为，R1 不改）；用户需要无损切换入口直接可用。
-- **实现**：KeepAlivePlugin 新增 `switcherShow/switcherHide`——在 activity decorView 上挂原生「⇄ 切换账号」chip（右下角，半透明描边，不进页面 DOM）；点击经 `Channel` 回 Rust → `main.navigate(启动页)`，账号区即无损切换入口。远控页加载时 show、回启动页时 hide（与停保活同线程策略，避开主线程死锁）。
-- **已知权衡**：chip 导航回启动页后 webview 历史含远控页，按返回键会回到上一远控页（可接受：相当于"暂回启动页"）；每次远控页加载会注册新 Channel（旧闭包留存，量级可忽略）。iOS chip 随保活插件 iOS 侧一并做。
+- **实现**：KeepAlivePlugin 新增 `switcherShow/switcherHide`——在 activity decorView 上挂原生「⇄ 切换账号」chip（右下角，紫色实底，不进页面 DOM）。远控页加载时 show、回启动页时 hide（与停保活同线程策略，避开主线程死锁）。**点击语义（v0.7.16 起）**：经 `Channel` 回 Rust → 读保险箱 → `showAccountPicker` 在远控页上弹原生深色账号选择器（不导航）：账号行（当前标记 / 「需重新登录」徽章）+「＋ 添加账号」+「取消」。选中账号 → `start_connect`（与启动页命令共用：置 Apply → 应用槽位 → 该账号电脑列表）；添加账号 → `start_add_account`；取消 → 原地不动。单账号用户也因此被直接引导到「添加账号」。
+- **已知权衡**：每次远控页加载会注册新 Channel（旧闭包留存，量级可忽略）；选择器是 Android 原生实现，iOS chip 与选择器随保活插件 iOS 侧一并做。
 - **根因修正（2027-01-02，v0.7.15-alpha）**：v0.7.11 的 "no Creators" 修复只对 debug 有效——`SwitcherShowArgs`/`DebugToastArgs` 无 `@InvokeArg`，release 变体 R8 把无直接引用的无参构造/字段全部裁掉（mapping：`SwitcherShowArgs -> uk0:` 下无任何成员），`switcherShow` 第一行 `parseArgs` 即 reject → `chip-err` 又经同一坏掉的 `debugToast` → 全链路静默（真机 v0.7.13/14 "一个 toast 都没有"）。v0.7.12 的"中国区域路径"诊断为误判：登录在外部浏览器完成，WebView URL 始终是 `/remote/v4`。修复：`@InvokeArg`；chip 触发去掉域名启发式（非启动页 http/https 即显示），域名门槛只守卫凭据槽位操作；移除诊断 toast，保留 `chip-err`/`ka-stop-err` 错误 toast。本地 release 变体模拟器实证（2027-01-02）：修复前 logcat `Cannot construct instance of uk0 (no Creators)`、仅硬编码在 parseArgs 前的 `chip: show` 一闪、无 chip；修复后 mapping 四个参数类恢复原名且 `<init>`/字段完整，chip 可见、点击回启动页、启动页 chip 消失。
+- **点击语义改为原地选择器（2027-01-02，v0.7.16-alpha）**：用户反馈 v0.7.15 的 chip 回到启动页后「没有提供选择账号的选项，打开远程控制默认是最后一次登录的账号」，期望「切账号 → 选电脑 → 直接使用」。改为点击 chip 原地弹原生账号选择器（见上「实现」）。新参数类 `AccountPickerArgs`（`accountsJson` 字符串 + `current`）遵循 `@InvokeArg` 规则；账号列表用 JSON 字符串传递，规避 plain Jackson 泛型反序列化在 R8 下的不确定性。

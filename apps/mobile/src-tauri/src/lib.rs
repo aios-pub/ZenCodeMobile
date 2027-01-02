@@ -224,31 +224,41 @@ async fn vault_remove(webview: tauri::WebviewWindow, id: String) -> Result<Vault
     Ok(vault_view(&store))
 }
 
-/// 切换账号：置 pending Apply → 导航到远控页 → on_page_load 应用槽位 → 二次导航（00 图 2）。
-#[tauri::command]
-async fn connect_account(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
-    let store = load_store_at(&window)?;
-    if !store.vault.accounts.contains_key(&id) {
+/// 切换账号的共享实现（启动页命令与远控页原生账号选择器共用）：置 pending Apply →
+/// 导航到远控页 → on_page_load 应用槽位 → 二次导航（00 图 2）。
+/// 含 run_mobile_plugin（load_store），调用方须在非主线程。
+fn start_connect(window: &tauri::WebviewWindow, id: &str) -> Result<(), String> {
+    let store = load_store_at(window)?;
+    if !store.vault.accounts.contains_key(id) {
         return Err("ACCOUNT_NOT_FOUND".into());
     }
     window
         .app_handle()
         .state::<PendingNav>()
-        .set_apply(id, REMOTE_BASE_URL.to_string());
+        .set_apply(id.to_string(), REMOTE_BASE_URL.to_string());
     let url = REMOTE_BASE_URL
         .parse::<tauri::Url>()
         .map_err(|e| e.to_string())?;
     window.navigate(url).map_err(|e| e.to_string())
 }
 
-/// 添加账号：置 pending LoginFresh → 导航远控页 → on_page_load 清空槽位 → 刷新出登录门禁。
-#[tauri::command]
-async fn add_account(window: tauri::WebviewWindow) -> Result<(), String> {
+/// 添加账号的共享实现：置 pending LoginFresh → 导航远控页 → on_page_load 清空槽位 → 刷新出登录门禁。
+fn start_add_account(window: &tauri::WebviewWindow) -> Result<(), String> {
     window.app_handle().state::<PendingNav>().set_login_fresh();
     let url = REMOTE_BASE_URL
         .parse::<tauri::Url>()
         .map_err(|e| e.to_string())?;
     window.navigate(url).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn connect_account(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    start_connect(&window, &id)
+}
+
+#[tauri::command]
+async fn add_account(window: tauri::WebviewWindow) -> Result<(), String> {
+    start_add_account(&window)
 }
 
 // ---------- M4：设备总览与扫码归属判定 ----------
@@ -538,6 +548,60 @@ fn schedule_capture(webview: &tauri::Webview<tauri::Wry>, delays_secs: [u64; 2])
     });
 }
 
+/// 远控页原生 chip / 账号选择器经 Channel 回传的消息（在独立线程执行）：
+/// {"tapped"} 读保险箱弹原生选择器；{"id"} 无损切换到该账号；{"add"} 添加账号；
+/// {"cancel"} 原地不动。失败以 Toast 透出原因，不吞掉。
+#[cfg(mobile)]
+fn handle_switcher_message(app: tauri::AppHandle, msg: serde_json::Value) {
+    use tauri_plugin_mobile_keepalive::{debug_toast, show_account_picker};
+    let truthy = |k: &str| msg.get(k).is_some_and(|v| v.as_bool() == Some(true));
+
+    if truthy("tapped") {
+        match load_store_at(&app) {
+            Ok(store) => {
+                let view = vault_view(&store);
+                let now = vault::now();
+                let items: Vec<serde_json::Value> = view
+                    .accounts
+                    .iter()
+                    .map(|a| {
+                        serde_json::json!({
+                            "id": a.id,
+                            "name": if a.display_name.is_empty() { a.id.clone() } else { a.display_name.clone() },
+                            "provider": a.provider,
+                            // 与启动页徽章同口径：有 exp 且已到期
+                            "expired": a.jwt_exp > 0 && a.jwt_exp <= now,
+                        })
+                    })
+                    .collect();
+                let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                if let Err(e) = show_account_picker(&app, &json, view.current.as_deref()) {
+                    let _ = debug_toast(&app, &format!("picker-err: {e}"));
+                }
+            }
+            Err(e) => {
+                let _ = debug_toast(&app, &format!("picker-err: {e}"));
+            }
+        }
+        return;
+    }
+
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if let Some(id) = msg.get("id").and_then(|v| v.as_str()) {
+        if let Err(e) = start_connect(&window, id) {
+            let _ = debug_toast(&app, &format!("switch-err: {e}"));
+        }
+        return;
+    }
+    if truthy("add")
+        && let Err(e) = start_add_account(&window)
+    {
+        let _ = debug_toast(&app, &format!("switch-err: {e}"));
+    }
+}
+
 // ---------- 应用入口 ----------
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -631,31 +695,23 @@ pub fn run() {
                     }
                 }
                 // 远控会话页 = 启动页之外的任何 http/https 页面（壳只导航到白名单远控 URL）：
-                // 显示悬浮「切换账号」chip（点击 → 回启动页账号区，无损切换）。
+                // 显示悬浮「切换账号」chip。点击 chip 直接在远控页弹原生账号选择器
+                // （当前标记 / 过期徽章 / 添加账号），选中即无损切换到该账号的电脑列表，
+                // 取消则原地不动——不经过启动页（2027-01-02 用户反馈：回首页没有选账号入口）。
                 // switcherShow 幂等，重复加载无副作用。不按域名判断——登录在外部浏览器
                 // 完成、WebView 内全是客户端切换，页面 URL 始终是首次加载的那个；域名
                 // 门槛只留给下方的凭据槽位操作。
-                // （v0.7.10–v0.7.14 真机 chip 缺失的根因不在触发条件，而是 release 变体
-                // R8 裁掉了 Kotlin 参数类导致 parseArgs 失败，见 KeepAlivePlugin.kt；
-                // 此处去掉域名启发式只是消除不必要的脆弱性，2027-01-02。）
                 #[cfg(mobile)]
                 {
                     if url.starts_with("https://") || url.starts_with("http://") {
                         let app = webview.app_handle().clone();
                         let channel_app = app.clone();
-                        let channel = tauri::ipc::Channel::new(move |_resp| {
+                        let channel = tauri::ipc::Channel::new(move |body| {
+                            // 原生 chip / 选择器回传：{"tapped"} 弹选择器、{"id"} 切换、
+                            // {"add"} 添加账号。处理含 run_mobile_plugin，投独立线程。
+                            let msg = body.deserialize::<serde_json::Value>()?;
                             let app = channel_app.clone();
-                            std::thread::spawn(move || {
-                                if let Some(w) = app.get_webview_window("main") {
-                                    #[cfg(target_os = "android")]
-                                    let launcher: tauri::Url =
-                                        "http://tauri.localhost/".parse().unwrap();
-                                    #[cfg(not(target_os = "android"))]
-                                    let launcher: tauri::Url =
-                                        "tauri://localhost/".parse().unwrap();
-                                    let _ = w.navigate(launcher);
-                                }
-                            });
+                            std::thread::spawn(move || handle_switcher_message(app, msg));
                             Ok(())
                         });
                         std::thread::spawn(move || {

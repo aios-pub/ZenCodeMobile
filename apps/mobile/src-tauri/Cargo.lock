@@ -2040,7 +2040,7 @@ dependencies = [
 
 [[package]]
 name = "mobile"
-version = "0.7.15-alpha"
+version = "0.7.16-alpha"
 dependencies = [
  "base64 0.22.1",
  "reqwest 0.12.28",
