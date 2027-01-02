@@ -202,7 +202,7 @@ fn load_store_at(app: &impl Manager<tauri::Wry>) -> Result<VaultStore, String> {
 
 /// 远控页捕获回调（remote-vault-bridge capability 仅放行此命令，R6）。
 #[tauri::command]
-fn vault_capture(
+async fn vault_capture(
     webview: tauri::WebviewWindow,
     snapshot: BTreeMap<String, String>,
 ) -> Result<VaultView, String> {
@@ -212,13 +212,13 @@ fn vault_capture(
 }
 
 #[tauri::command]
-fn vault_list(webview: tauri::WebviewWindow) -> Result<VaultView, String> {
+async fn vault_list(webview: tauri::WebviewWindow) -> Result<VaultView, String> {
     let store = load_store_at(&webview)?;
     Ok(vault_view(&store))
 }
 
 #[tauri::command]
-fn vault_remove(webview: tauri::WebviewWindow, id: String) -> Result<VaultView, String> {
+async fn vault_remove(webview: tauri::WebviewWindow, id: String) -> Result<VaultView, String> {
     let mut store = load_store_at(&webview)?;
     store.remove(&id)?;
     Ok(vault_view(&store))
@@ -226,7 +226,7 @@ fn vault_remove(webview: tauri::WebviewWindow, id: String) -> Result<VaultView, 
 
 /// 切换账号：置 pending Apply → 导航到远控页 → on_page_load 应用槽位 → 二次导航（00 图 2）。
 #[tauri::command]
-fn connect_account(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+async fn connect_account(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
     let store = load_store_at(&window)?;
     if !store.vault.accounts.contains_key(&id) {
         return Err("ACCOUNT_NOT_FOUND".into());
@@ -243,7 +243,7 @@ fn connect_account(window: tauri::WebviewWindow, id: String) -> Result<(), Strin
 
 /// 添加账号：置 pending LoginFresh → 导航远控页 → on_page_load 清空槽位 → 刷新出登录门禁。
 #[tauri::command]
-fn add_account(window: tauri::WebviewWindow) -> Result<(), String> {
+async fn add_account(window: tauri::WebviewWindow) -> Result<(), String> {
     window.app_handle().state::<PendingNav>().set_login_fresh();
     let url = REMOTE_BASE_URL
         .parse::<tauri::Url>()
@@ -439,7 +439,7 @@ async fn plan_for_raw(app: tauri::AppHandle, raw: String) -> Result<ScanPlanView
 
 /// 连接指定设备：应用账号槽位后直连目标 URL（含 sid）。
 #[tauri::command]
-fn connect_device(
+async fn connect_device(
     window: tauri::WebviewWindow,
     account_id: String,
     target_url: String,
@@ -607,6 +607,9 @@ pub fn run() {
                 let url = payload.url().to_string();
                 // 回到启动页（goBack / deep link 回退）：停前台服务与屏幕常亮
                 // （06：启动页无保活通知；真机 22:26 反馈）。
+                // run_mobile_plugin 会把 JNI 调用投递到 Android 主线程并阻塞等待，
+                // 而本回调在主线程执行——直接调 = 死锁白屏（v0.7.8 真机根因），
+                // 因此统一投独立线程。
                 #[cfg(mobile)]
                 {
                     #[cfg(target_os = "android")]
@@ -614,30 +617,37 @@ pub fn run() {
                     #[cfg(not(target_os = "android"))]
                     const LAUNCHER_HOME: &str = "tauri://localhost";
                     if url.starts_with(LAUNCHER_HOME) {
-                        let _ = tauri_plugin_mobile_keepalive::stop(webview.app_handle());
+                        let app = webview.app_handle().clone();
+                        std::thread::spawn(move || {
+                            let _ = tauri_plugin_mobile_keepalive::stop(&app);
+                        });
                         return;
                     }
                 }
                 if !url.starts_with("https://zcode.z.ai/remote") {
                     return;
                 }
-                let app = webview.app_handle();
+                let app = webview.app_handle().clone();
                 let pending = app.state::<PendingNav>();
                 let pending_taken = pending.take();
                 match pending_taken {
                     Some(Pending::Apply { id, target_url }) => {
-                        let store = match load_store_at(app) {
-                            Ok(s) => s,
-                            Err(_) => return,
-                        };
-                        if let Some(account) = store.vault.accounts.get(&id) {
-                            let _ = webview.eval(vault::apply_slot_script(&account.snapshot));
-                            let _ = webview.eval(format!(
-                                "location.replace({});",
-                                serde_json::to_string(&target_url).unwrap_or_default()
-                            ));
-                        }
-                        // apply 后页面用已注入的会话直连；capture 由二次加载常规触发。
+                        // load_store → secure_read 同样走 run_mobile_plugin：投独立线程
+                        let webview = webview.clone();
+                        std::thread::spawn(move || {
+                            let store = match load_store_at(&app) {
+                                Ok(s) => s,
+                                Err(_) => return,
+                            };
+                            if let Some(account) = store.vault.accounts.get(&id) {
+                                let _ = webview.eval(vault::apply_slot_script(&account.snapshot));
+                                let _ = webview.eval(format!(
+                                    "location.replace({});",
+                                    serde_json::to_string(&target_url).unwrap_or_default()
+                                ));
+                            }
+                            // apply 后页面用已注入的会话直连；capture 由二次加载常规触发。
+                        });
                     }
                     Some(Pending::LoginFresh { cleared }) => {
                         if !cleared {

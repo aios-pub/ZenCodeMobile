@@ -71,3 +71,5 @@ M1/M2 真机使用后用户要求"已建立的连接切后台不重连"，故任
 
 - 代码缺口补齐：`keepalive_stop` 此前从未被调用（回启动页通知与屏幕常亮残留）。mobile-keepalive 插件 Rust 侧改为保留 `PluginHandle` 并暴露 `stop(manager)`；壳 `on_page_load` 命中启动页 origin（Android `http://tauri.localhost` / iOS `tauri://localhost`）即停前台服务并清 `FLAG_KEEP_SCREEN_ON`。无句柄（iOS 未实现）时无操作。
 - 待真机：远控页激活通知出现 → 返回启动页通知消失（06-24 前半）。
+
+- **线程修正（2027-01-02，v0.7.9-alpha）**：v0.7.8 的「启动页停保活」实现在 on_page_load 主线程回调里同步调 run_mobile_plugin → 主线程死锁（即 v0.7.8 真机白屏根因，详见 04 记录）。修复：投独立线程执行 stop。

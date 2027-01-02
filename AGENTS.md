@@ -17,6 +17,7 @@
 - Rust 改动必须跑 `cargo test --manifest-path apps/<app>/src-tauri/Cargo.toml` 与 `cargo clippy -- -D warnings`；前端改动必须跑 `pnpm typecheck`、`pnpm lint`。真实结果如实报告，已有失败不写成通过。
 - **Tauri v2 ACL 三件套（已三次踩坑）**：新增 app 命令必须同时改三处——`invoke_handler` 注册、`build.rs` 的 `AppManifest::commands`（自动生成 `allow-<命令连字符化>` 权限，无 `app:` 前缀）、capability 的 `permissions`；缺一即 "not allowed / Command not found"。移动专属插件 crate 通常是 `#![cfg(mobile)]`，注册行必须包 `#[cfg(mobile)]` 块并配 `#[allow(unused_mut)]`。
 - **gen/ 是每次 init 重新生成的**：任何对 `src-tauri/gen/**` 的修改都必须落进 `apps/mobile/scripts/post-android-init.sh`（图标同步、enableEdgeToEdge 移除等），该脚本在本地与 CI 的 init 之后、build 之前运行；脚本必须跨平台（macOS `sed -i ''` 在 GNU/Linux 不兼容，用 perl）。
+- **run_mobile_plugin 主线程死锁（v0.7.8 真机白屏根因）**：`PluginHandle::run_mobile_plugin`（同步）会把 JNI 调用投递到 Android 主线程并阻塞等结果；on_page_load 回调与**同步命令**都在主线程执行——直接调 = 死锁。要么投 `std::thread::spawn`，要么把命令改 `async`（跑线程池），要么用 `run_mobile_plugin_async`。
 - 真机验收项未执行时保持未勾选并标注原因，不以模拟器通过冒充真机结果。模拟器诊断通道：debug 构建 CDP（`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`）；模板应用无 `window.__TAURI__`，IPC 走 `window.__TAURI_INTERNALS__.invoke`；`input tap` 用物理像素且键盘弹出会重排视口。
 - 修复 bug 时用中文注释说明原因和依据；发现设计缺陷先与用户对齐，不加兜底分支。
 - 凭据（JWT、access token、keystore）不进日志、不进文档、不进提交。`key.properties` 与 keystore 必须在 `.gitignore` 内。

@@ -63,3 +63,10 @@
 - **迁移**：升级安装后首次加载发现无加密文件但有明文 legacy → 立即加密写并删明文（07-29 升级安装保留保险箱）；加密写失败回落明文（宁明文不丢凭据）。桌面/测试路径保持明文文件。
 - **iOS（2027-01-02 补齐）**：密钥存钥匙串（Generic Password，`security-framework`，服务 `dev.zencode.mobile.securestore`），Rust 侧 `aes-gcm` AES-256-GCM 加解密、密文直接覆写 vault 路径（与 Android 密文容器格式一致：`[len u16][nonce][ct+tag]`）；钥匙串初始化失败回落明文（不阻断启动）。iOS 无 Swift 插件——纯 Rust `security-framework` 路线，模拟器包即可编译验证。
 - **待真机**：升级安装（v0.7.7 → v0.7.8）后账号保留且私有目录无明文 vault.json；`adb shell run-as` 查证（debug 包）。
+
+## 真机白屏修复：run_mobile_plugin 主线程死锁（2027-01-02，v0.7.9-alpha）
+
+- **现象（v0.7.8-alpha 真机）**：安装后启动白屏。
+- **根因（tauri 2.13.1 源码实证）**：`PluginHandle::run_mobile_plugin`（同步）把 JNI 调用投递到 Android 主线程（`run_on_android_context`）并阻塞 `rx.recv()`；而 tauri 的 on_page_load 回调与**同步命令**都在主线程执行。v0.7.8 新增的启动页停保活（on_page_load）、Apply 槽位（on_page_load）与 `vault_list` 等保险箱命令（同步命令 → secure_read）三处恰好全部命中 → 启动即死锁主线程 → 白屏。
+- **修复**：on_page_load 两处投 `std::thread::spawn`（schedule_capture 同款模式）；触及 secure_read/write 的六个保险箱命令（vault_capture/list/remove、connect_account、add_account、connect_device）改 `async`（tauri async 命令跑线程池）。`resolve_remote_url` 不触及安全存储，保持同步。
+- **规则沉淀**：AGENTS.md「run_mobile_plugin 主线程死锁」条目；本地 android-target clippy（env.sh CC/AR 已固化）可在推送前编译 app 层 mobile 代码。
