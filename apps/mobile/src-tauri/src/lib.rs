@@ -2,6 +2,7 @@
 //! （R2/R3/R8）、保活/扫码插件注册。远控页面、登录与 bridge 全部由官方托管页面负责。
 
 mod relay_client;
+mod update_check;
 mod vault;
 
 use serde::Serialize;
@@ -745,7 +746,8 @@ pub fn run() {
             add_account,
             connect_device,
             overview_fetch,
-            plan_scan_target
+            plan_scan_target,
+            update_check::check_update
         ])
         .on_page_load(|webview, payload| {
             // 远控页加载完成：按导航意图应用/清空槽位，并常规捕获会话（R2）。

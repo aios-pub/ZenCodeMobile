@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 
 // M4 启动页：账号保险箱（R2/R3）+ 电脑总览（R4：按账号拉 relay 设备）+ 快速连接。
@@ -40,6 +41,16 @@ type ScanPlanView = {
   account_id: string | null;
   url: string | null;
   errors: string[];
+};
+
+// 检查更新（07 任务 8，2027-01-02 增补）：Rust check_update 的响应
+type UpdateInfo = {
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  download_url: string | null;
+  release_url: string;
+  notes: string;
 };
 
 type Phase = "idle" | "opening" | "scanning" | "error";
@@ -101,6 +112,10 @@ function App() {
   const [vault, setVault] = useState<VaultView>({ accounts: [], current: null });
   const [overview, setOverview] = useState<AccountOverview[] | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
+  // 检查更新：手动触发、结果内联展示（00 范围增补：不自动检查）
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updatePhase, setUpdatePhase] = useState<"idle" | "checking" | "done" | "error">("idle");
+  const [updateStatus, setUpdateStatus] = useState("");
 
   const refreshVault = useCallback(async () => {
     try {
@@ -393,6 +408,39 @@ function App() {
     }
   }
 
+  // 检查更新：GitHub Releases latest 与当前版本比对（Rust check_update）。
+  // 失败如实报错不误报；有更新时给出下载入口，不自动下载（00 范围增补）。
+  async function runUpdateCheck() {
+    setUpdatePhase("checking");
+    setUpdateStatus("");
+    try {
+      const info = await invoke<UpdateInfo>("check_update");
+      setUpdate(info);
+      setUpdatePhase("done");
+      setUpdateStatus(
+        info.has_update
+          ? `发现新版本 ${info.latest_version}（当前 ${info.current_version}）`
+          : `当前已是最新（${info.current_version}）`,
+      );
+    } catch (e) {
+      setUpdatePhase("error");
+      setUpdateStatus(updateErrorCopy(errText(e)));
+    }
+  }
+
+  // 下载更新：跳系统浏览器直取 APK（优先非 debug aarch64 直链，缺失回退 release 页）；
+  // 固定签名覆盖安装，账号保险箱保留（07：升级安装验收项）。
+  async function openUpdateDownload() {
+    if (!update) return;
+    try {
+      await openUrl(update.download_url ?? update.release_url);
+      setUpdateStatus("已在浏览器开始下载；完成后安装 APK 即完成升级，账号与数据保留。");
+    } catch (e) {
+      console.warn("openUrl failed", e);
+      setUpdateStatus(`无法打开浏览器，请手动访问：${update.release_url}`);
+    }
+  }
+
   const hasAccounts = vault.accounts.length > 0;
 
   return (
@@ -528,6 +576,26 @@ function App() {
         <p className="hint scan-note">{lastScan}</p>
       )}
       <p className="hint">与电脑端登录同一账号（Z.AI 或 BigModel）。</p>
+
+      {/* 检查更新：手动触发、内联结果（07 任务 8）；phase 为 error 时状态行给原因 */}
+      <div className="update-row">
+        <button
+          className="refresh"
+          onClick={runUpdateCheck}
+          disabled={updatePhase === "checking"}
+        >
+          {updatePhase === "checking" ? "正在检查更新…" : "检查更新"}
+        </button>
+        {updateStatus && <span className="update-status">{updateStatus}</span>}
+      </div>
+      {updatePhase === "done" && update?.has_update && (
+        <>
+          <button className="secondary update-download" onClick={openUpdateDownload}>
+            下载新版本 {update.latest_version}
+          </button>
+          {update.notes && <p className="hint">{update.notes}</p>}
+        </>
+      )}
     </main>
   );
 }
@@ -596,6 +664,15 @@ function scanErrorCopy(detail: string): string {
   if (lower.includes("camera-permission-required") || lower.includes("permission") || lower.includes("camera"))
     return "需要相机权限才能扫码。请在系统设置中允许 ZenCode 使用相机，或改用粘贴链接。";
   return `扫码失败，请重试或改用粘贴链接。（${detail.slice(0, 60)}）`;
+}
+
+// check_update 的错误码是状态码级别（R8：响应体不透出），这里给可读文案
+function updateErrorCopy(code: string): string {
+  if (code.includes("NETWORK")) return "无法连接 GitHub，请检查网络后重试。";
+  if (code.includes("HTTP_403")) return "GitHub 请求被限流，请稍后再试。";
+  if (code.includes("HTTP_404")) return "还没有发布过版本，无法检查更新。";
+  if (code.includes("BAD_RESPONSE")) return "更新信息解析失败，请稍后再试。";
+  return `检查更新失败，请稍后再试。（${code.slice(0, 60)}）`;
 }
 
 export default App;

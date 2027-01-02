@@ -17,6 +17,7 @@ fn main() {
         "connect_device",
         "overview_fetch",
         "plan_scan_target",
+        "check_update",
     ]));
     tauri_build::try_build(attributes).unwrap();
 }
