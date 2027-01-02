@@ -605,19 +605,6 @@ pub fn run() {
             // 远控页加载完成：按导航意图应用/清空槽位，并常规捕获会话（R2）。
             if let PageLoadEvent::Finished = payload.event() {
                 let url = payload.url().to_string();
-                // 诊断（真机定位 chip 缺失）：每次加载弹 URL 与保活句柄状态
-                #[cfg(mobile)]
-                {
-                    let app = webview.app_handle().clone();
-                    let shown = if url.len() > 88 { url[..88].to_string() } else { url.clone() };
-                    let ka = app.try_state::<tauri_plugin_mobile_keepalive::KeepAliveHandle<tauri::Wry>>().is_some();
-                    std::thread::spawn(move || {
-                        let _ = tauri_plugin_mobile_keepalive::debug_toast(
-                            &app,
-                            &format!("ka:{ka} {shown}"),
-                        );
-                    });
-                }
                 // 回到启动页（goBack / deep link 回退）：停前台服务与屏幕常亮
                 // （06：启动页无保活通知；真机 22:26 反馈）。
                 // run_mobile_plugin 会把 JNI 调用投递到 Android 主线程并阻塞等待，
@@ -643,42 +630,50 @@ pub fn run() {
                         return;
                     }
                 }
-                // 任何 zcode 托管页（含 /cn/ 区域路径与 SPA 跳转后的完整加载）都确保
-                // 切换 chip 在——switcherShow 幂等，重复调用无副作用。
-                // （v0.7.11 用 /remote 前缀判断，真机 China 区账号页面路径不匹配导致
-                // chip 缺失；放宽为域名级触发，2027-01-02）
-                if !url.contains("zcode.z.ai") {
-                    return;
-                }
-                // 远控页：显示悬浮「切换账号」chip（点击 → 回启动页账号区，无损切换）
+                // 远控会话页 = 启动页之外的任何 http/https 页面（壳只导航到白名单远控 URL）：
+                // 显示悬浮「切换账号」chip（点击 → 回启动页账号区，无损切换）。
+                // switcherShow 幂等，重复加载无副作用。不按域名判断——登录在外部浏览器
+                // 完成、WebView 内全是客户端切换，页面 URL 始终是首次加载的那个；域名
+                // 门槛只留给下方的凭据槽位操作。
+                // （v0.7.10–v0.7.14 真机 chip 缺失的根因不在触发条件，而是 release 变体
+                // R8 裁掉了 Kotlin 参数类导致 parseArgs 失败，见 KeepAlivePlugin.kt；
+                // 此处去掉域名启发式只是消除不必要的脆弱性，2027-01-02。）
                 #[cfg(mobile)]
                 {
-                    let app = webview.app_handle().clone();
-                    let channel_app = app.clone();
-                    let channel = tauri::ipc::Channel::new(move |_resp| {
-                        let app = channel_app.clone();
+                    if url.starts_with("https://") || url.starts_with("http://") {
+                        let app = webview.app_handle().clone();
+                        let channel_app = app.clone();
+                        let channel = tauri::ipc::Channel::new(move |_resp| {
+                            let app = channel_app.clone();
+                            std::thread::spawn(move || {
+                                if let Some(w) = app.get_webview_window("main") {
+                                    #[cfg(target_os = "android")]
+                                    let launcher: tauri::Url =
+                                        "http://tauri.localhost/".parse().unwrap();
+                                    #[cfg(not(target_os = "android"))]
+                                    let launcher: tauri::Url =
+                                        "tauri://localhost/".parse().unwrap();
+                                    let _ = w.navigate(launcher);
+                                }
+                            });
+                            Ok(())
+                        });
                         std::thread::spawn(move || {
-                            if let Some(w) = app.get_webview_window("main") {
-                                #[cfg(target_os = "android")]
-                                let launcher: tauri::Url =
-                                    "http://tauri.localhost/".parse().unwrap();
-                                #[cfg(not(target_os = "android"))]
-                                let launcher: tauri::Url =
-                                    "tauri://localhost/".parse().unwrap();
-                                let _ = w.navigate(launcher);
+                            // 失败不吞掉：Toast 原因
+                            if let Err(e) =
+                                tauri_plugin_mobile_keepalive::switcher_show(&app, channel)
+                            {
+                                let _ = tauri_plugin_mobile_keepalive::debug_toast(
+                                    &app,
+                                    &format!("chip-err: {}", e),
+                                );
                             }
                         });
-                        Ok(())
-                    });
-                    std::thread::spawn(move || {
-                        // 失败不再吞掉：Toast 原因（真机定位 chip 缺失）
-                        if let Err(e) = tauri_plugin_mobile_keepalive::switcher_show(&app, channel) {
-                            let _ = tauri_plugin_mobile_keepalive::debug_toast(
-                                &app,
-                                &format!("chip-err: {}", e),
-                            );
-                        }
-                    });
+                    }
+                }
+                // 凭据槽位操作只在 zcode 托管 origin 进行：凭据不得写入其他 origin 的 localStorage。
+                if !url.contains("zcode.z.ai") {
+                    return;
                 }
                 let app = webview.app_handle().clone();
                 let pending = app.state::<PendingNav>();

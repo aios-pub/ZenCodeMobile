@@ -1,7 +1,7 @@
 {
   "name": "mobile",
   "private": true,
-  "version": "0.7.11-alpha",
+  "version": "0.7.15-alpha",
   "type": "module",
   "scripts": {
     "dev": "vite",

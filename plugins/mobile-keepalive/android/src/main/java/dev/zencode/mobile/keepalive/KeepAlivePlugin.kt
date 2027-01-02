@@ -20,6 +20,7 @@ import android.util.Log
 import android.widget.Toast
 import app.tauri.PermissionState
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
 import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
@@ -30,11 +31,18 @@ import app.tauri.plugin.Plugin
 
 // plain Jackson（无 kotlin 模块）无法构造 data class：改无参构造 + var 字段，
 // 依赖 mapper 的 FIELD/ANY 可见性与 Channel 反序列化器。
+// 必须加 @InvokeArg：Tauri 运行时的 consumer-rules 只 keep @TauriPlugin 类、
+// @Command 方法和 @InvokeArg 类；缺注解时 release 变体的 R8 会把无直接引用的
+// 无参构造与字段全部裁掉（mapping 里只剩空壳类），parseArgs 报 "no Creators"。
+// debug 变体不跑 R8，所以只在 release 复现——v0.7.10–v0.7.14 真机 chip 缺失的根因
+// （2027-01-02，本地 release 变体模拟器复现并经 mapping 坐实）。
+@InvokeArg
 class SwitcherShowArgs {
     var handler: Channel? = null
 }
 
-// 诊断用（plain Jackson 安全：无参构造 + var 字段）
+// 错误透出 Toast（chip-err / ka-stop-err）；plain Jackson 安全 + R8 keep，同上。
+@InvokeArg
 class DebugToastArgs {
     var msg: String = ""
 }
@@ -89,7 +97,6 @@ class KeepAlivePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun switcherShow(invoke: Invoke) {
-        Toast.makeText(activity, "chip: show", Toast.LENGTH_SHORT).show()
         val args = try {
             invoke.parseArgs(SwitcherShowArgs::class.java)
         } catch (e: Exception) {
@@ -139,11 +146,10 @@ class KeepAlivePlugin(private val activity: Activity) : Plugin(activity) {
                 bottomMargin = (28 * density).toInt()
             }
             val decor = activity.window.decorView as? ViewGroup
-            Log.e("chip", "decorView as ViewGroup = ${decor != null}, class=${activity.window.decorView.javaClass.name}")
+            Log.d("chip", "decorView as ViewGroup = ${decor != null}, class=${activity.window.decorView.javaClass.name}")
             decor?.addView(chipView, params)
             chip = chipView
-            Log.e("chip", "chip added to decorView, parent=${chipView.parent?.javaClass?.name}")
-            Toast.makeText(activity, "chip: 已添加 decorView", Toast.LENGTH_SHORT).show()
+            Log.d("chip", "chip added to decorView, parent=${chipView.parent?.javaClass?.name}")
         }
         invoke.resolve()
     }

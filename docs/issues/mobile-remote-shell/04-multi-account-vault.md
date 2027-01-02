@@ -63,6 +63,7 @@
 - **迁移**：升级安装后首次加载发现无加密文件但有明文 legacy → 立即加密写并删明文（07-29 升级安装保留保险箱）；加密写失败回落明文（宁明文不丢凭据）。桌面/测试路径保持明文文件。
 - **iOS（2027-01-02 补齐）**：密钥存钥匙串（Generic Password，`security-framework`，服务 `dev.zencode.mobile.securestore`），Rust 侧 `aes-gcm` AES-256-GCM 加解密、密文直接覆写 vault 路径（与 Android 密文容器格式一致：`[len u16][nonce][ct+tag]`）；钥匙串初始化失败回落明文（不阻断启动）。iOS 无 Swift 插件——纯 Rust `security-framework` 路线，模拟器包即可编译验证。
 - **待真机**：升级安装（v0.7.7 → v0.7.8）后账号保留且私有目录无明文 vault.json；`adb shell run-as` 查证（debug 包）。
+- **根因修正（2027-01-02，v0.7.15-alpha）**：`SecureReadArgs`/`SecureWriteArgs` 原为 `data class(val …)` 且无 `@InvokeArg`——纯 Jackson 缺无参构造，debug 与 release 下 `secureRead/secureWrite` **均** reject；`persist()` 按"宁明文不丢凭据"静默回落明文。**v0.7.8–v0.7.14 的 Keystore 加密实际从未生效**，vault.json 一直明文落在 app 私有目录（沙箱内、未进日志/提交，但不符 README 承诺）。修复：`@InvokeArg` + 无参构造 + `var` 字段（规则见 AGENTS.md）。升级影响：已装旧版设备私有目录有明文 vault.json，v0.7.15 首次 `load_store` 走既有迁移路径（无密文 → 读明文 → 加密写 → 删明文）自动收口，无需用户操作。模拟器实证（release 变体，2027-01-02）：root 植入明文 legacy 到 `/data/data/dev.zencode.mobile/vault.json`（Android 上 `app_data_dir()` 走不通，`vault_path` 实际落在这条 fallback 路径）→ 启动后明文已删除、`files/secure/vault.json` 生成（`000c` + 12B IV + 密文，311B）、启动页账号正常解密读回。
 
 ## 真机白屏修复：run_mobile_plugin 主线程死锁（2027-01-02，v0.7.9-alpha）
 

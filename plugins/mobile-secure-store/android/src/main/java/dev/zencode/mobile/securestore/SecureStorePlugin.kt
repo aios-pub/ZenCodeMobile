@@ -7,6 +7,7 @@ import android.app.Activity
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -18,8 +19,24 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class SecureReadArgs(val name: String)
-data class SecureWriteArgs(val name: String, val content: String)
+// 参数类规则（两条缺一不可）：
+// 1. 无参构造 + var 字段——Tauri 的 parseArgs 走纯 Jackson（无 kotlin 模块），
+//    data class(val …) 没有无参构造，报 "no Creators"；
+// 2. @InvokeArg——Tauri 运行时的 consumer-rules 只 keep @InvokeArg 类；缺注解时
+//    release 变体的 R8 会把无直接引用的构造与字段全部裁掉，同样报 "no Creators"。
+// 此前两条都违反：secureRead/secureWrite 在 debug 与 release 下都 reject，Rust 侧
+// persist() 按"宁明文不丢凭据"静默回落明文——v0.7.8–v0.7.14 的 Keystore 加密实际
+// 从未生效（2027-01-02 坐实）。
+@InvokeArg
+class SecureReadArgs {
+    var name: String = ""
+}
+
+@InvokeArg
+class SecureWriteArgs {
+    var name: String = ""
+    var content: String = ""
+}
 
 @TauriPlugin
 class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {

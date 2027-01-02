@@ -21,6 +21,7 @@
 ## 验收标准
 
 - [ ] 签名 APK 在全新 Android 设备安装，完成添加账号、扫码直连、切换账号全流程。
+- [ ] **release 变体（R8 开启）在模拟器冒烟**：远控页 chip 可见、`files/secure/vault.json` 密文落盘且私有目录无明文 vault.json、`mapping.txt` 中所有 `parseArgs` 参数类成员完整。（v0.7.14 及之前只在 debug 变体验证，R8 裁参数类导致 chip 缺失与加密静默失效漏到真机；规则见 AGENTS.md。）
 - [ ] TestFlight 构建可安装并走通同样流程；或记录 Apple 开发者账号缺失为阻塞，不宣称完成。
 - [ ] `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`、`cargo clippy -- -D warnings`、`cargo test` 通过。
 - [ ] `packages/android` 已删除；`docs/mobile-remote-control-android.md` 已删除；`git grep -n "packages/android" -- docs scripts` 无残留。
