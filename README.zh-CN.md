@@ -8,9 +8,9 @@
 
 ## 应用截图
 
-| 启动页 · 多账号保险箱 | 一键无损切换账号 |
-| :---: | :---: |
-| <img src="docs/screenshots/launcher.png" width="300" alt="启动页：账号状态徽章、电脑总览、快速连接" /> | <img src="docs/screenshots/account-switcher.png" width="300" alt="远控页原生账号选择器：当前标记、需重新登录徽章、添加账号" /> |
+| 启动页 · 多账号保险箱 | 选择电脑页 · 切换账号 chip | 一键无损切换账号 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/launcher.png" width="270" alt="启动页：账号状态徽章、电脑总览、快速连接" /> | <img src="docs/screenshots/computer-picker.jpg" width="270" alt="选择电脑页与悬浮「切换账号」chip" /> | <img src="docs/screenshots/account-switcher.png" width="270" alt="原生账号选择器：当前标记、需重新登录徽章、添加账号" /> |
 
 ## 为什么做这个
 

@@ -8,9 +8,9 @@ English | [简体中文](README.zh-CN.md)
 
 ## Screenshots
 
-| Launcher — multi-account vault | One-tap lossless account switch |
-| :---: | :---: |
-| <img src="docs/screenshots/launcher.png" width="300" alt="Launcher: accounts with status badges, computers overview, quick connect" /> | <img src="docs/screenshots/account-switcher.png" width="300" alt="Native account picker on the remote page: current badge, re-auth badge, add account" /> |
+| Launcher — multi-account vault | Computer picker + switch chip | One-tap lossless account switch |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/launcher.png" width="270" alt="Launcher: accounts with status badges, computers overview, quick connect" /> | <img src="docs/screenshots/computer-picker.jpg" width="270" alt="Computer picker page with the floating switch-account chip" /> | <img src="docs/screenshots/account-switcher.png" width="270" alt="Native account picker: current badge, re-auth badge, add account" /> |
 
 ## Why this exists
 
