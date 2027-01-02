@@ -625,7 +625,11 @@ pub fn run() {
                         return;
                     }
                 }
-                if !url.starts_with("https://zcode.z.ai/remote") {
+                // 任何 zcode 托管页（含 /cn/ 区域路径与 SPA 跳转后的完整加载）都确保
+                // 切换 chip 在——switcherShow 幂等，重复调用无副作用。
+                // （v0.7.11 用 /remote 前缀判断，真机 China 区账号页面路径不匹配导致
+                // chip 缺失；放宽为域名级触发，2027-01-02）
+                if !url.contains("zcode.z.ai") {
                     return;
                 }
                 // 远控页：显示悬浮「切换账号」chip（点击 → 回启动页账号区，无损切换）
