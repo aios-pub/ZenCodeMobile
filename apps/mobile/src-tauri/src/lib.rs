@@ -632,7 +632,12 @@ pub fn run() {
                     if url.starts_with(LAUNCHER_HOME) {
                         let app = webview.app_handle().clone();
                         std::thread::spawn(move || {
-                            let _ = tauri_plugin_mobile_keepalive::stop(&app);
+                            if let Err(e) = tauri_plugin_mobile_keepalive::stop(&app) {
+                                let _ = tauri_plugin_mobile_keepalive::debug_toast(
+                                    &app,
+                                    &format!("ka-stop-err: {}", e),
+                                );
+                            }
                             let _ = tauri_plugin_mobile_keepalive::switcher_hide(&app);
                         });
                         return;
@@ -666,7 +671,13 @@ pub fn run() {
                         Ok(())
                     });
                     std::thread::spawn(move || {
-                        let _ = tauri_plugin_mobile_keepalive::switcher_show(&app, channel);
+                        // 失败不再吞掉：Toast 原因（真机定位 chip 缺失）
+                        if let Err(e) = tauri_plugin_mobile_keepalive::switcher_show(&app, channel) {
+                            let _ = tauri_plugin_mobile_keepalive::debug_toast(
+                                &app,
+                                &format!("chip-err: {}", e),
+                            );
+                        }
                     });
                 }
                 let app = webview.app_handle().clone();
