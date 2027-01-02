@@ -16,6 +16,8 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.util.Log
+import android.widget.Toast
 import app.tauri.PermissionState
 import app.tauri.annotation.Command
 import app.tauri.annotation.Permission
@@ -26,7 +28,11 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
-data class SwitcherShowArgs(val handler: Channel)
+// plain Jackson（无 kotlin 模块）无法构造 data class：改无参构造 + var 字段，
+// 依赖 mapper 的 FIELD/ANY 可见性与 Channel 反序列化器。
+class SwitcherShowArgs {
+    var handler: Channel? = null
+}
 
 @TauriPlugin(
     permissions = [
@@ -69,8 +75,14 @@ class KeepAlivePlugin(private val activity: Activity) : Plugin(activity) {
     // 由 Rust 导航回启动页账号区（无损切换）。chip 挂在 decorView 上，不进页面 DOM。
     @Command
     fun switcherShow(invoke: Invoke) {
-        val args = invoke.parseArgs(SwitcherShowArgs::class.java)
-        switcherHandler = args.handler
+        val args = try {
+            invoke.parseArgs(SwitcherShowArgs::class.java)
+        } catch (e: Exception) {
+            Log.e("chip", "switcherShow parseArgs failed: $e")
+            invoke.reject("chip-parse: ${e.message}")
+            return
+        }
+        switcherHandler = args.handler ?: throw IllegalStateException("handler missing")
         activity.runOnUiThread {
             if (chip != null) {
                 return@runOnUiThread
@@ -81,11 +93,11 @@ class KeepAlivePlugin(private val activity: Activity) : Plugin(activity) {
                 setTextColor(Color.WHITE)
                 setTypeface(typeface, Typeface.BOLD)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                // 诊断版：高可见紫色实底（定位“看不到按钮”问题）
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 18 * density
-                    setStroke((1.5f * density).toInt(), 0xAAFFFFFF.toInt())
-                    setColor(0x66000000)
+                    setColor(0xFF5A42C2.toInt())
                 }
                 setPadding(
                     (12 * density).toInt(),
@@ -111,8 +123,12 @@ class KeepAlivePlugin(private val activity: Activity) : Plugin(activity) {
                 marginEnd = (14 * density).toInt()
                 bottomMargin = (28 * density).toInt()
             }
-            (activity.window.decorView as? ViewGroup)?.addView(chipView, params)
+            val decor = activity.window.decorView as? ViewGroup
+            Log.e("chip", "decorView as ViewGroup = ${decor != null}, class=${activity.window.decorView.javaClass.name}")
+            decor?.addView(chipView, params)
             chip = chipView
+            Log.e("chip", "chip added to decorView, parent=${chipView.parent?.javaClass?.name}")
+            Toast.makeText(activity, "chip: 已添加 decorView", Toast.LENGTH_SHORT).show()
         }
         invoke.resolve()
     }
