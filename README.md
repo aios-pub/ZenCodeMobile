@@ -17,7 +17,6 @@ English | [简体中文](README.zh-CN.md)
 - **Multi-account credential vault** — full credential-slot snapshots (`zcodejwttoken` + all `oauth:*` keys) captured from the hosted page and stored **encrypted at rest**: Android Keystore / iOS Keychain AES-256-GCM (legacy plaintext storage is migrated automatically on upgrade). Per-account expiry badges and isolated re-login — one expired account never affects the others.
 - **Accounts × computers overview** — aggregated device list across all vaulted accounts (name / platform / online state); manual and foreground refresh only, never polling.
 - **Android platform capabilities** — keep-alive foreground service (lowers background freeze probability), screen stays on during remote sessions, back key returns to the launcher, `zencode://` deep-link routing with per-account ownership judgment.
-- **Unofficial, on purpose** — the hosted page is never modified or self-hosted (R1); the shell implements no RPC/bridge protocols (R11); one computer controlled at a time, exactly like the official page (R5).
 
 ## How it works
 
@@ -36,29 +35,26 @@ English | [简体中文](README.zh-CN.md)
      └─ login / device list / single-device bridge → relay → desktop
 ```
 
-Product rules R1–R11, state ownership and the milestone plan live in the working docs (`docs/issues/mobile-remote-shell/`, Chinese).
-
 ## Layout
 
 ```text
-docs/issues/mobile-remote-shell/  iteration plan (00 overview + M0–M6)
 apps/                             the shell app (`apps/mobile`, ZenCode)
 plugins/                          mobile-only Tauri plugins (scanner / keepalive / secure-store)
 scripts/env.sh                    build env vars (JDK 17 / ANDROID_HOME / NDK_HOME)
 ```
 
-- App identity (unified on zencode, confirmed 2027-01-01): applicationId / Bundle ID `dev.zencode.mobile`, product name `ZenCode`, deep-link scheme `zencode://`. The repo directory matches the GitHub repo name `ZenCodeMobile` (hosting name only).
-- Upstream ZenCode repo: [aios-pub/zcode](https://github.com/aios-pub/zcode) — this client pairs with its **`zencode` dual-account branch**. Docs reference a local upstream checkout (`../ZenCode`) via relative links.
+- App identity: applicationId / Bundle ID `dev.zencode.mobile`, product name `ZenCode`, deep-link scheme `zencode://`.
+- Upstream ZCode repo: [aios-pub/zcode](https://github.com/aios-pub/zcode) — this client pairs with its **`zencode` dual-account branch**.
 
 ## Requirements
 
-See `scripts/env.sh` comments and the M0 doc. Short version: JDK 17, Android SDK (platform-tools / platforms / build-tools / NDK), Rust (Android + iOS targets), Xcode (iOS side), Node 24 + pnpm.
+JDK 17, Android SDK (platform-tools / platforms / build-tools / NDK), Rust (Android + iOS targets), Xcode (iOS side), Node 24 + pnpm. Toolchain paths are centralized in `scripts/env.sh` — source it first.
 
 ## Build
 
-Source `scripts/env.sh` first, then:
-
 ```sh
+source scripts/env.sh
+
 # dev
 pnpm --dir apps/mobile tauri dev                # desktop dev shell
 pnpm --dir apps/mobile tauri android dev        # device/emulator
@@ -76,9 +72,9 @@ cargo clippy --manifest-path apps/mobile/src-tauri/Cargo.toml -- -D warnings
 
 After changing the app icon, re-run `pnpm exec tauri icon <png>` **and** `apps/mobile/scripts/normalize-android-icons.py` (generated launcher PNGs need geometry normalization for adaptive icons), then `apps/mobile/scripts/post-android-init.sh` re-syncs `gen/` after every `tauri android init`.
 
-## Desktop builds (self-serve, not a project target)
+## Desktop builds (self-serve)
 
-The project's core is the **mobile** shell (Android + iOS). The codebase is a standard cross-platform Tauri app, so a desktop build is technically available out of the tree and is welcome to be built locally:
+The project's core is the **mobile** shell. The codebase is a standard cross-platform Tauri app, so a desktop build is technically available out of the tree and is welcome to be built locally:
 
 ```sh
 pnpm --dir apps/mobile tauri build        # macOS .app/.dmg on this machine; Windows/Linux analogous
@@ -88,14 +84,12 @@ Caveats: mobile-only capabilities (QR scanning, keep-alive foreground service, d
 
 ## Release
 
-Push a `v*` tag (or dispatch manually) — [`.github/workflows/release.yml`](.github/workflows/release.yml) builds an Android aarch64 APK (release-signed via CI secrets) and an iOS simulator `.app`, then publishes a GitHub Release. iOS on-device install uses free provisioning via Xcode locally; TestFlight distribution would require an Apple Developer account (not a project goal right now).
+Push a `v*` tag (or dispatch manually) — [`.github/workflows/release.yml`](.github/workflows/release.yml) builds an Android aarch64 APK (release-signed via CI secrets) and an iOS simulator `.app`, then publishes a GitHub Release. Current builds are **alpha quality**; iOS on-device install uses free provisioning via Xcode locally (TestFlight distribution is not a goal right now).
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org/) in English.
+## Project docs
 
-## Status
-
-M0–M5 implemented (v0.7.x alphas, release-signed Android APKs published per tag); device acceptance matrix in progress; iOS simulator builds on CI, on-device iOS via free provisioning. Fine-grained checklists live in the milestone docs.
+Design details, product rules and the iteration plan live in the Chinese working docs: [`docs/issues/mobile-remote-shell/`](docs/issues/mobile-remote-shell/00-mobile-remote-shell.md).
 
 ## License
 
-[Apache-2.0](./LICENSE), consistent with the upstream ZenCode/ZCode project. Third-party notices for bundled components are generated at the M6 release milestone.
+[Apache-2.0](./LICENSE), consistent with the upstream ZenCode/ZCode project.

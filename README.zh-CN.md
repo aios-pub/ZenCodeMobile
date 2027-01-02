@@ -17,7 +17,6 @@
 - **多账号凭据保险箱** —— 从托管页捕获完整凭据槽位快照（`zcodejwttoken` + 全部 `oauth:*` 键），**静态加密存储**：Android Keystore / iOS Keychain AES-256-GCM（旧版明文存储在升级时自动迁移）。按账号的过期徽章与独立重登——一个账号过期不影响其他账号。
 - **「账号 × 电脑」总览** —— 聚合所有已存账号的设备列表（名称 / 平台 / 在线状态）；仅手动与回前台刷新，绝不轮询。
 - **Android 平台能力** —— 保活前台服务（降低后台被冻结概率）、远控期间屏幕常亮、返回键回启动页、`zencode://` deep link 按账号归属路由。
-- **刻意保持非官方** —— 托管页面从不修改、不自托管（R1）；壳不实现 RPC/bridge 协议（R11）；一次只控制一台电脑，与官方页面一致（R5）。
 
 ## 工作原理
 
@@ -36,29 +35,26 @@
      └─ 登录 / 设备列表 / 单设备 bridge → relay → 电脑
 ```
 
-产品规则 R1–R11、状态 owner 与里程碑计划在中文工作文档（`docs/issues/mobile-remote-shell/`）。
-
 ## 布局
 
 ```text
-docs/issues/mobile-remote-shell/  迭代计划（00 总览 + M0–M6）
 apps/                             壳应用 ZenCode（`apps/mobile`）
 plugins/                          移动端专用 Tauri 插件（scanner / keepalive / secure-store）
 scripts/env.sh                    构建环境变量（JDK 17 / ANDROID_HOME / NDK_HOME）
 ```
 
-- 应用身份（2027-01-01 确认，统一 zencode）：applicationId / Bundle ID `dev.zencode.mobile`，产品名 `ZenCode`，deep link scheme `zencode://`。仓库目录与 GitHub 仓库同名 `ZenCodeMobile`，仅为代码托管命名。
-- 上游 ZCode 仓库：[aios-pub/zcode](https://github.com/aios-pub/zcode) —— 本客户端配合其 **`zencode` 双账号分支**使用。文档中的上游文件引用指向本地检出（`../ZenCode`），以相对链接标注。
+- 应用身份：applicationId / Bundle ID `dev.zencode.mobile`，产品名 `ZenCode`，deep link scheme `zencode://`。
+- 上游 ZCode 仓库：[aios-pub/zcode](https://github.com/aios-pub/zcode) —— 本客户端配合其 **`zencode` 双账号分支**使用。
 
 ## 环境要求
 
-见 `scripts/env.sh` 注释与 M0 文档。简版：JDK 17、Android SDK（platform-tools / platforms / build-tools / NDK）、Rust（Android + iOS targets）、Xcode（iOS 侧）、Node 24 + pnpm。
+JDK 17、Android SDK（platform-tools / platforms / build-tools / NDK）、Rust（Android + iOS targets）、Xcode（iOS 侧）、Node 24 + pnpm。工具链路径集中管理在 `scripts/env.sh`——使用前先 source。
 
 ## 构建
 
-先 `source scripts/env.sh`，然后：
-
 ```sh
+source scripts/env.sh
+
 # 开发
 pnpm --dir apps/mobile tauri dev                # 桌面开发壳
 pnpm --dir apps/mobile tauri android dev        # 真机/模拟器
@@ -76,9 +72,9 @@ cargo clippy --manifest-path apps/mobile/src-tauri/Cargo.toml -- -D warnings
 
 更换应用图标后，需重跑 `pnpm exec tauri icon <png>` **和** `apps/mobile/scripts/normalize-android-icons.py`（生成的启动图标需要几何规范化以适配自适应图标），再以 `apps/mobile/scripts/post-android-init.sh` 在每次 `tauri android init` 后重新同步 `gen/`。
 
-## 桌面版（可自行打包，非项目目标）
+## 桌面版（可自行打包）
 
-本项目核心是**手机端**壳（Android + iOS）。代码本身是标准跨平台 Tauri 应用，桌面包可自行在本地打包：
+本项目核心是**手机端**壳。代码本身是标准跨平台 Tauri 应用，桌面包可自行在本地打包：
 
 ```sh
 pnpm --dir apps/mobile tauri build        # 本机可得 macOS .app/.dmg；Windows/Linux 同理
@@ -88,14 +84,12 @@ pnpm --dir apps/mobile tauri build        # 本机可得 macOS .app/.dmg；Windo
 
 ## 发版
 
-推送 `v*` tag（或手动触发）——[`.github/workflows/release.yml`](.github/workflows/release.yml) 构建 Android aarch64 APK（CI secrets release 签名）与 iOS 模拟器 `.app`，并发布 GitHub Release。iOS 真机自装走 Xcode 免费 provisioning；TestFlight 分发需要 Apple 开发者账号（当前非项目目标）。
+推送 `v*` tag（或手动触发）——[`.github/workflows/release.yml`](.github/workflows/release.yml) 构建 Android aarch64 APK（CI secrets release 签名）与 iOS 模拟器 `.app`，并发布 GitHub Release。当前版本为 **alpha 质量**；iOS 真机自装走 Xcode 免费 provisioning（TestFlight 分发暂非目标）。
 
-提交信息用英文并遵循 [Conventional Commits](https://www.conventionalcommits.org/)。
+## 项目文档
 
-## 当前状态
-
-M0–M5 已实现（v0.7.x alpha，每个 tag 发布 release 签名 Android APK）；真机验收矩阵进行中；CI 出 iOS 模拟器包，iOS 真机走免费 provisioning。细粒度清单见里程碑文档。
+设计细节、产品规则与迭代计划在中文工作文档：[`docs/issues/mobile-remote-shell/`](docs/issues/mobile-remote-shell/00-mobile-remote-shell.md)。
 
 ## 开源协议
 
-[Apache-2.0](./LICENSE)，与上游 ZenCode/ZCode 项目保持一致。打包组件的第三方声明在 M6 发版里程碑生成。
+[Apache-2.0](./LICENSE)，与上游 ZenCode/ZCode 项目保持一致。
