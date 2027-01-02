@@ -34,6 +34,11 @@ class SwitcherShowArgs {
     var handler: Channel? = null
 }
 
+// 诊断用（plain Jackson 安全：无参构造 + var 字段）
+class DebugToastArgs {
+    var msg: String = ""
+}
+
 @TauriPlugin(
     permissions = [
         Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")
@@ -74,7 +79,17 @@ class KeepAlivePlugin(private val activity: Activity) : Plugin(activity) {
     // 远控页悬浮「切换账号」chip：点击把 handler（Rust 侧 Channel）发回 Rust，
     // 由 Rust 导航回启动页账号区（无损切换）。chip 挂在 decorView 上，不进页面 DOM。
     @Command
+    fun debugToast(invoke: Invoke) {
+        val args = invoke.parseArgs(DebugToastArgs::class.java)
+        activity.runOnUiThread {
+            Toast.makeText(activity, args.msg, Toast.LENGTH_LONG).show()
+        }
+        invoke.resolve()
+    }
+
+    @Command
     fun switcherShow(invoke: Invoke) {
+        Toast.makeText(activity, "chip: show", Toast.LENGTH_SHORT).show()
         val args = try {
             invoke.parseArgs(SwitcherShowArgs::class.java)
         } catch (e: Exception) {

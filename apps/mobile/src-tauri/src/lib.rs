@@ -605,6 +605,19 @@ pub fn run() {
             // 远控页加载完成：按导航意图应用/清空槽位，并常规捕获会话（R2）。
             if let PageLoadEvent::Finished = payload.event() {
                 let url = payload.url().to_string();
+                // 诊断（真机定位 chip 缺失）：每次加载弹 URL 与保活句柄状态
+                #[cfg(mobile)]
+                {
+                    let app = webview.app_handle().clone();
+                    let shown = if url.len() > 88 { url[..88].to_string() } else { url.clone() };
+                    let ka = app.try_state::<tauri_plugin_mobile_keepalive::KeepAliveHandle<tauri::Wry>>().is_some();
+                    std::thread::spawn(move || {
+                        let _ = tauri_plugin_mobile_keepalive::debug_toast(
+                            &app,
+                            &format!("ka:{ka} {shown}"),
+                        );
+                    });
+                }
                 // 回到启动页（goBack / deep link 回退）：停前台服务与屏幕常亮
                 // （06：启动页无保活通知；真机 22:26 反馈）。
                 // run_mobile_plugin 会把 JNI 调用投递到 Android 主线程并阻塞等待，

@@ -43,6 +43,17 @@ impl<R: Runtime> KeepAliveHandle<R> {
             .run_mobile_plugin::<()>("switcherHide", ())
             .map_err(|e| e.to_string())
     }
+
+    pub fn debug_toast(&self, msg: &str) -> Result<(), String> {
+        self.plugin_handle
+            .run_mobile_plugin::<()>("debugToast", DebugToastArgs { msg })
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Serialize)]
+struct DebugToastArgs<'a> {
+    msg: &'a str,
 }
 
 /// 停保活：无句柄（未初始化 / iOS 未实现）时为无操作。
@@ -72,6 +83,15 @@ pub fn switcher_hide<R: Runtime, M: Manager<R>>(manager: &M) -> Result<(), Strin
         state.switcher_hide()
     } else {
         Ok(())
+    }
+}
+
+/// 诊断 Toast（真机定位用；无句柄时无操作）。
+pub fn debug_toast<R: Runtime, M: Manager<R>>(manager: &M, msg: &str) -> Result<(), String> {
+    if let Some(state) = manager.try_state::<KeepAliveHandle<R>>() {
+        state.debug_toast(msg)
+    } else {
+        Err("keepalive handle missing".into())
     }
 }
 
