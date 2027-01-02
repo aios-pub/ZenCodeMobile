@@ -620,12 +620,37 @@ pub fn run() {
                         let app = webview.app_handle().clone();
                         std::thread::spawn(move || {
                             let _ = tauri_plugin_mobile_keepalive::stop(&app);
+                            let _ = tauri_plugin_mobile_keepalive::switcher_hide(&app);
                         });
                         return;
                     }
                 }
                 if !url.starts_with("https://zcode.z.ai/remote") {
                     return;
+                }
+                // 远控页：显示悬浮「切换账号」chip（点击 → 回启动页账号区，无损切换）
+                #[cfg(mobile)]
+                {
+                    let app = webview.app_handle().clone();
+                    let channel_app = app.clone();
+                    let channel = tauri::ipc::Channel::new(move |_resp| {
+                        let app = channel_app.clone();
+                        std::thread::spawn(move || {
+                            if let Some(w) = app.get_webview_window("main") {
+                                #[cfg(target_os = "android")]
+                                let launcher: tauri::Url =
+                                    "http://tauri.localhost/".parse().unwrap();
+                                #[cfg(not(target_os = "android"))]
+                                let launcher: tauri::Url =
+                                    "tauri://localhost/".parse().unwrap();
+                                let _ = w.navigate(launcher);
+                            }
+                        });
+                        Ok(())
+                    });
+                    std::thread::spawn(move || {
+                        let _ = tauri_plugin_mobile_keepalive::switcher_show(&app, channel);
+                    });
                 }
                 let app = webview.app_handle().clone();
                 let pending = app.state::<PendingNav>();

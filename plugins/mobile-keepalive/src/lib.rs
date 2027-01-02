@@ -1,15 +1,24 @@
 //! ZenCode 移动保活插件：dataSync 前台服务降低后台被冻结/断网概率，
 //! 外加屏幕常亮 flag。仅移动端（桌面 target 下本 crate 为空）。
 //! 真正的恢复仍由官方页面 replayable 语义完成，本插件不承载业务状态。
+//! 另承载壳侧会话 UI：远控页悬浮「切换账号」chip（点击经 Channel 回
+//! Rust 导航回启动页账号区——无损切换，不碰官方页面 DOM，R1）。
 #![cfg(mobile)]
 
+use serde::Serialize;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Manager, Runtime};
 
 #[cfg(target_os = "android")]
 const PLUGIN_IDENTIFIER: &str = "dev.zencode.mobile.keepalive";
 
-/// 插件句柄：供壳侧在回到启动页时停保活（06：启动页无保活通知）。
+#[derive(Serialize)]
+struct SwitcherArgs<'a> {
+    handler: &'a tauri::ipc::Channel,
+}
+
+/// 插件句柄：供壳侧在回到启动页时停保活（06：启动页无保活通知），
+/// 以及在远控页管理悬浮切换 chip。
 pub struct KeepAliveHandle<R: Runtime> {
     plugin_handle: PluginHandle<R>,
 }
@@ -21,12 +30,46 @@ impl<R: Runtime> KeepAliveHandle<R> {
             .run_mobile_plugin::<()>("keepaliveStop", ())
             .map_err(|e| e.to_string())
     }
+
+    /// 在远控页显示悬浮「切换账号」chip；点击经 Channel 回调（Rust 导航回启动页）。
+    pub fn switcher_show(&self, handler: tauri::ipc::Channel) -> Result<(), String> {
+        self.plugin_handle
+            .run_mobile_plugin::<()>("switcherShow", SwitcherArgs { handler: &handler })
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn switcher_hide(&self) -> Result<(), String> {
+        self.plugin_handle
+            .run_mobile_plugin::<()>("switcherHide", ())
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// 停保活：无句柄（未初始化 / iOS 未实现）时为无操作。
 pub fn stop<R: Runtime, M: Manager<R>>(manager: &M) -> Result<(), String> {
     if let Some(state) = manager.try_state::<KeepAliveHandle<R>>() {
         state.stop()
+    } else {
+        Ok(())
+    }
+}
+
+/// 显示悬浮切换 chip：无句柄（iOS 未实现）时为无操作。
+pub fn switcher_show<R: Runtime, M: Manager<R>>(
+    manager: &M,
+    handler: tauri::ipc::Channel,
+) -> Result<(), String> {
+    if let Some(state) = manager.try_state::<KeepAliveHandle<R>>() {
+        state.switcher_show(handler)
+    } else {
+        Ok(())
+    }
+}
+
+/// 隐藏悬浮切换 chip。
+pub fn switcher_hide<R: Runtime, M: Manager<R>>(manager: &M) -> Result<(), String> {
+    if let Some(state) = manager.try_state::<KeepAliveHandle<R>>() {
+        state.switcher_hide()
     } else {
         Ok(())
     }
