@@ -16,7 +16,7 @@ English | [简体中文](README.zh-CN.md)
 - **Scan / paste / deep link direct connect** — desktop QR codes, pasted links, or `zencode://remote?...` deep links land you in the target computer's task home in seconds; ownership-aware scanning auto-switches to the account that owns the scanned computer.
 - **Multi-account credential vault** — full credential-slot snapshots (`zcodejwttoken` + all `oauth:*` keys) captured from the hosted page and stored **encrypted at rest**: Android Keystore / iOS Keychain AES-256-GCM (legacy plaintext storage is migrated automatically on upgrade). Per-account expiry badges and isolated re-login — one expired account never affects the others.
 - **Accounts × computers overview** — aggregated device list across all vaulted accounts (name / platform / online state); manual and foreground refresh only, never polling.
-- **Android platform capabilities** — keep-alive foreground service (lowers background freeze probability), screen stays on during remote sessions, back key returns to the launcher, `zencode://` deep-link routing with per-account ownership judgment, and a floating **switch account** chip on the remote page that opens a native account picker — pick an account and land on its computer list in one tap, no logout.
+- **Android platform capabilities** — keep-alive foreground service (lowers background freeze probability), screen stays on during remote sessions, back key returns to the launcher, `zencode://` deep-link routing with per-account ownership judgment, and a **switch account** chip on the computer-picker page that opens a native account picker — pick an account and land on its computer list in one tap, no logout.
 
 ## How it works
 

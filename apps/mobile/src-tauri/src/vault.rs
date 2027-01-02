@@ -44,8 +44,65 @@ const SLOT_TOKEN_KEY: &str = "zcodejwttoken";
 const SLOT_PREFIX: &str = "oauth:";
 const SLOT_EXCLUDED: &str = "oauth_pending_logins";
 
+/// 上游 3.18+ 凭据契约（packages/web/src/auth/browserOAuthCredentialRepo.ts）：
+/// 登录成功只把整份会话写进**单个 JSON blob** `oauth:browser_session`
+/// （{version:1, provider, userInfo, zcodeJwtToken, revision}），不再单独写 `zcodejwttoken`；
+/// 旧的 `zcodejwttoken` + `oauth:active_provider` + `oauth:<provider>:user_info` 布局只剩兼容读取。
+/// 壳此前只认旧布局 → 捕获脚本 has 标志永远为 false、upsert 报 NO_JWT → 保险箱恒为空
+/// （v0.7.8–v0.7.16 真机"切换账号"无账号可切的根因，2027-01-02 对照上游源码坐实）。
+const BROWSER_SESSION_KEY: &str = "oauth:browser_session";
+
 fn is_slot_key(key: &str) -> bool {
     key == SLOT_TOKEN_KEY || (key.starts_with(SLOT_PREFIX) && key != SLOT_EXCLUDED)
+}
+
+/// 快照里解析出的会话材料（token + 渠道 + 用户资料），来源可能是 blob 或旧布局键。
+struct SessionMaterial {
+    token: String,
+    provider: String,
+    user_info: Option<serde_json::Value>,
+}
+
+/// 优先 `oauth:browser_session` blob，缺失/损坏时回落旧布局键。
+fn session_material(snapshot: &BTreeMap<String, String>) -> Result<SessionMaterial, &'static str> {
+    if let Some(raw) = snapshot
+        .get(BROWSER_SESSION_KEY)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        && let Ok(session) = serde_json::from_str::<serde_json::Value>(raw)
+        && let Some(token) = session
+            .get("zcodeJwtToken")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    {
+        return Ok(SessionMaterial {
+            token,
+            provider: session
+                .get("provider")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            user_info: session.get("userInfo").cloned(),
+        });
+    }
+    let token = snapshot
+        .get(SLOT_TOKEN_KEY)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or("NO_JWT")?;
+    let user_info = snapshot
+        .iter()
+        .find(|(k, _)| k.ends_with(":user_info"))
+        .and_then(|(_, v)| serde_json::from_str(v).ok());
+    Ok(SessionMaterial {
+        token,
+        provider: snapshot
+            .get("oauth:active_provider")
+            .cloned()
+            .unwrap_or_else(|| "unknown".into()),
+        user_info,
+    })
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -136,22 +193,19 @@ impl VaultStore {
     }
 
     pub fn upsert_from_snapshot(&mut self, snapshot: &BTreeMap<String, String>) -> Result<Option<Account>, String> {
-        let token = snapshot
-            .get(SLOT_TOKEN_KEY)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .ok_or("NO_JWT")?;
-        let claims = jwt_claims(&token).ok_or("BAD_JWT")?;
+        let material = session_material(snapshot)?;
+        let claims = jwt_claims(&material.token).ok_or("BAD_JWT")?;
         let sub = claims.sub.ok_or("JWT_NO_SUB")?;
-        let provider = snapshot
-            .get("oauth:active_provider")
-            .cloned()
-            .unwrap_or_else(|| "unknown".into());
+        let provider = if material.provider.is_empty() {
+            "unknown".to_string()
+        } else {
+            material.provider
+        };
         let id = fnv1a(&format!("{sub}|{provider}"));
         let account = Account {
             id: id.clone(),
             provider: provider.clone(),
-            display_name: display_name_from(snapshot, &sub),
+            display_name: display_name_from(material.user_info.as_ref(), &sub),
             sub,
             jwt_exp: claims.exp.unwrap_or(0),
             snapshot: snapshot.clone(),
@@ -217,21 +271,22 @@ fn fnv1a(s: &str) -> String {
     format!("{hash:016x}")
 }
 
-fn display_name_from(snapshot: &BTreeMap<String, String>, sub: &str) -> String {
-    for key in snapshot.keys() {
-        if key.ends_with(":user_info")
-            && let Ok(value) = serde_json::from_str::<serde_json::Value>(snapshot.get(key).unwrap()) {
-                for field in ["name", "nickname", "user_name", "username", "email"] {
-                    if let Some(name) = value.get(field).and_then(|v| v.as_str()) {
-                        let trimmed = name.trim();
-                        if !trimmed.is_empty() {
-                            return trimmed.to_string();
-                        }
-                    }
+/// 用户资料显示名。blob 内 userInfo 已归一为 {id, username, displayName}；
+/// 旧布局 `oauth:<provider>:user_info` 为渠道原始字段（name/email/…）。
+fn display_name_from(user_info: Option<&serde_json::Value>, sub: &str) -> String {
+    if let Some(value) = user_info {
+        for field in ["displayName", "name", "nickname", "user_name", "username", "email"] {
+            if let Some(name) = value.get(field).and_then(|v| v.as_str()) {
+                let trimmed = name.trim();
+                if !trimmed.is_empty() {
+                    return trimmed.to_string();
                 }
             }
+        }
     }
-    format!("账号 {}", &sub[..sub.len().min(6)])
+    // 按字符截断（sub 可能含多字节字符，按字节切片会 panic）
+    let head: String = sub.chars().take(6).collect();
+    format!("账号 {head}")
 }
 
 pub fn now() -> i64 {
@@ -264,8 +319,9 @@ pub fn apply_slot_script(snapshot: &BTreeMap<String, String>) -> String {
 }
 
 pub fn capture_script() -> String {
-    // 只在有 JWT 时上报；键集合全量（R3），oauth_pending_logins 除外。
-    "(function(){const snap={};let has=false;for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k==='zcodejwttoken'||(k.indexOf('oauth:')===0&&k!=='oauth_pending_logins')){snap[k]=localStorage.getItem(k);if(k==='zcodejwttoken'&&localStorage.getItem(k))has=true;}}if(has){window.__TAURI_INTERNALS__.invoke('vault_capture',{snapshot:snap});}})()".into()
+    // 只在有会话时上报：新契约的 `oauth:browser_session` blob 或旧契约的独立 `zcodejwttoken`
+    // 任一存在即可；键集合全量（R3），oauth_pending_logins 除外。
+    "(function(){const snap={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k==='zcodejwttoken'||(k.indexOf('oauth:')===0&&k!=='oauth_pending_logins'))snap[k]=localStorage.getItem(k);}const has=!!((snap['zcodejwttoken']||'').trim()||(snap['oauth:browser_session']||'').trim());if(has){window.__TAURI_INTERNALS__.invoke('vault_capture',{snapshot:snap});}})()".into()
 }
 
 #[cfg(test)]
@@ -370,6 +426,88 @@ mod tests {
         let script = capture_script();
         assert!(script.contains("vault_capture"));
         assert!(script.contains("oauth_pending_logins"));
+        // 新契约：blob 存在即上报（旧版只认独立 zcodejwttoken → 保险箱恒为空）
+        assert!(script.contains("oauth:browser_session"));
+    }
+
+    /// 上游 3.18+ 的主会话布局：只有 `oauth:browser_session` blob，没有独立 `zcodejwttoken`。
+    fn primary_session_snapshot(sub: &str, exp: i64, provider: &str, display_name: &str) -> BTreeMap<String, String> {
+        let mut snap = BTreeMap::new();
+        let session = serde_json::json!({
+            "version": 1,
+            "provider": provider,
+            "userInfo": { "id": sub, "username": display_name, "displayName": display_name },
+            "zcodeJwtToken": fake_jwt(sub, exp),
+            "revision": "r1",
+        });
+        snap.insert(BROWSER_SESSION_KEY.to_string(), session.to_string());
+        snap
+    }
+
+    #[test]
+    fn upsert_reads_primary_session_blob() {
+        let mut store = VaultStore {
+            vault: Vault::default(),
+            path: PathBuf::from("/tmp/should-not-write-vault-test.json"),
+            app: None,
+        };
+        let snap = primary_session_snapshot("user-9", 1_900_000_000, "zai", "李靖");
+        let created = store.upsert_from_snapshot(&snap).unwrap();
+        assert!(created.is_some());
+        let id = store.vault.current.clone().unwrap();
+        let account = &store.vault.accounts[&id];
+        assert_eq!(account.provider, "zai");
+        assert_eq!(account.sub, "user-9");
+        assert_eq!(account.display_name, "李靖");
+        assert_eq!(account.jwt_exp, 1_900_000_000);
+        // id 派生与旧布局一致（同 sub|provider 归并为同一账号），升级后不重复
+        assert_eq!(id, fnv1a("user-9|zai"));
+    }
+
+    #[test]
+    fn primary_session_blob_wins_over_stale_legacy_keys() {
+        let mut store = VaultStore {
+            vault: Vault::default(),
+            path: PathBuf::from("/tmp/should-not-write-vault-test.json"),
+            app: None,
+        };
+        // 页面同时残留旧键（另一个账号）时，以 blob 为准
+        let mut snap = primary_session_snapshot("user-new", 1_900_000_000, "bigmodel", "乙");
+        snap.insert(SLOT_TOKEN_KEY.into(), fake_jwt("user-old", 1_900_000_000));
+        snap.insert("oauth:active_provider".into(), "zai".into());
+        store.upsert_from_snapshot(&snap).unwrap();
+        assert_eq!(store.vault.accounts.len(), 1);
+        let account = &store.vault.accounts[&fnv1a("user-new|bigmodel")];
+        assert_eq!(account.sub, "user-new");
+        assert_eq!(account.display_name, "乙");
+    }
+
+    #[test]
+    fn corrupt_blob_falls_back_to_legacy_layout() {
+        let mut store = VaultStore {
+            vault: Vault::default(),
+            path: PathBuf::from("/tmp/should-not-write-vault-test.json"),
+            app: None,
+        };
+        let mut snap = snapshot_with(&fake_jwt("user-1", 1_900_000_000), "zai");
+        snap.insert(BROWSER_SESSION_KEY.into(), "{not json".into());
+        store.upsert_from_snapshot(&snap).unwrap();
+        assert_eq!(store.vault.accounts.len(), 1);
+        assert_eq!(store.vault.accounts[&fnv1a("user-1|zai")].sub, "user-1");
+    }
+
+    #[test]
+    fn display_name_fallback_is_char_safe() {
+        let store = VaultStore {
+            vault: Vault::default(),
+            path: PathBuf::from("/tmp/should-not-write-vault-test.json"),
+            app: None,
+        };
+        // 没有任何用户资料、sub 为多字节：不得 panic（旧实现按字节切片会 panic）
+        let snap = primary_session_snapshot("用户编号一二三四五六七", 1_900_000_000, "zai", "");
+        let mut store = store;
+        let account = store.upsert_from_snapshot(&snap).unwrap().unwrap();
+        assert_eq!(account.display_name, "账号 用户编号一二");
     }
 
     #[test]

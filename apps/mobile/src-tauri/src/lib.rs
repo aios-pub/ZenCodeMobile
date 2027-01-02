@@ -548,6 +548,80 @@ fn schedule_capture(webview: &tauri::Webview<tauri::Wry>, delays_secs: [u64; 2])
     });
 }
 
+/// chip 可见性同步循环的代数：每次远控页加载 +1，旧循环发现自己过期即退出（避免叠加）。
+#[cfg(mobile)]
+static CHIP_SYNC_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// chip 只在「选择电脑」页显示：上游路由 `/remote/v4`（容忍尾斜杠）且**无 `sid` 参数**。
+/// 选中电脑后上游 `history.replaceState` 写入 sid/mid/name 进入任务页，返回时再删掉
+/// （packages/web/src/web-remote-control/app/webRemoteControlEntry.ts:214/279）。
+/// 登录门禁与「选择电脑」共用同一 URL，无法按 URL 区分；登录页中部只有一个按钮，
+/// 右下角 chip 不构成遮挡，且在门禁页切换已保存账号正是用户所需。
+#[cfg_attr(not(mobile), allow(dead_code))]
+fn chip_visible_for(url: &tauri::Url) -> bool {
+    let path = url.path().trim_end_matches('/');
+    path == vault::REMOTE_PATH && !url.query_pairs().any(|(k, _)| k == "sid")
+}
+
+/// 构造 chip / 选择器回传的 Channel：{"tapped"} 弹选择器、{"id"} 切换、{"add"} 添加账号。
+/// 处理含 run_mobile_plugin（非主线程），投独立线程。
+#[cfg(mobile)]
+fn make_switcher_channel(app: &tauri::AppHandle) -> tauri::ipc::Channel {
+    let channel_app = app.clone();
+    tauri::ipc::Channel::new(move |body| {
+        let msg = body.deserialize::<serde_json::Value>()?;
+        let app = channel_app.clone();
+        std::thread::spawn(move || handle_switcher_message(app, msg));
+        Ok(())
+    })
+}
+
+/// 跟随 URL 同步 chip 可见性：每 600ms 读一次 `webview.url()`（Android 走 JNI
+/// `WebView.getUrl()`，反映 replaceState；纯本地调用，无网络），只在可见性变化时
+/// 调插件（show/hide 均幂等）。离开远控页（回启动页等，由 on_page_load 的 hide 路径
+/// 接管）或被新一代循环取代即退出；url() 连续超时达上限也退出，避免悬挂线程。
+#[cfg(mobile)]
+fn sync_chip_visibility(webview: tauri::Webview<tauri::Wry>, generation: u64) {
+    use std::sync::atomic::Ordering;
+    use tauri_plugin_mobile_keepalive::{debug_toast, switcher_hide, switcher_show};
+    std::thread::spawn(move || {
+        let app = webview.app_handle().clone();
+        let mut last: Option<bool> = None;
+        let mut consecutive_errors = 0u32;
+        loop {
+            if CHIP_SYNC_GENERATION.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            let Ok(url) = webview.url() else {
+                consecutive_errors += 1;
+                if consecutive_errors > 20 {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(600));
+                continue;
+            };
+            consecutive_errors = 0;
+            // 离开 zcode 托管页：不再同步（启动页的 hide 由 on_page_load 负责）
+            if !url.as_str().contains("zcode.z.ai") {
+                return;
+            }
+            let visible = chip_visible_for(&url);
+            if last != Some(visible) {
+                last = Some(visible);
+                let result = if visible {
+                    switcher_show(&app, make_switcher_channel(&app))
+                } else {
+                    switcher_hide(&app)
+                };
+                if let Err(e) = result {
+                    let _ = debug_toast(&app, &format!("chip-err: {e}"));
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
+    });
+}
+
 /// 远控页原生 chip / 账号选择器经 Channel 回传的消息（在独立线程执行）：
 /// {"tapped"} 读保险箱弹原生选择器；{"id"} 无损切换到该账号；{"add"} 添加账号；
 /// {"cancel"} 原地不动。失败以 Toast 透出原因，不吞掉。
@@ -557,6 +631,14 @@ fn handle_switcher_message(app: tauri::AppHandle, msg: serde_json::Value) {
     let truthy = |k: &str| msg.get(k).is_some_and(|v| v.as_bool() == Some(true));
 
     if truthy("tapped") {
+        // 点击即补拍：覆盖"页面已登录但保险箱未捕获"的场景（从旧版本升级后页面未重载、
+        // 登录在页面内完成而 on_page_load 捕获未命中等）。捕获是异步 IPC（页面 → vault_capture
+        // → 加密落盘），给它一点时间再读保险箱；等不到也只是显示上一次的状态，下次点击即新。
+        let script = vault::capture_script();
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.eval(&script);
+            std::thread::sleep(std::time::Duration::from_millis(450));
+        }
         match load_store_at(&app) {
             Ok(store) => {
                 let view = vault_view(&store);
@@ -694,37 +776,17 @@ pub fn run() {
                         return;
                     }
                 }
-                // 远控会话页 = 启动页之外的任何 http/https 页面（壳只导航到白名单远控 URL）：
-                // 显示悬浮「切换账号」chip。点击 chip 直接在远控页弹原生账号选择器
-                // （当前标记 / 过期徽章 / 添加账号），选中即无损切换到该账号的电脑列表，
-                // 取消则原地不动——不经过启动页（2027-01-02 用户反馈：回首页没有选账号入口）。
-                // switcherShow 幂等，重复加载无副作用。不按域名判断——登录在外部浏览器
-                // 完成、WebView 内全是客户端切换，页面 URL 始终是首次加载的那个；域名
-                // 门槛只留给下方的凭据槽位操作。
+                // 远控会话页（启动页之外的任何 http/https 页面）：启动 chip 可见性同步——
+                // chip 只在「选择电脑」页出现（用户反馈 2027-01-02：其它页会遮挡操作）。
+                // 上游用 history.replaceState 在「选择电脑」↔ 任务页之间切换（不触发
+                // on_page_load），所以用跟随 URL 的同步循环而非一次性判断。
+                // 不按域名判断是否启动——登录在外部浏览器完成、WebView 内全是客户端切换；
+                // 域名门槛只留给下方的凭据槽位操作。
                 #[cfg(mobile)]
                 {
                     if url.starts_with("https://") || url.starts_with("http://") {
-                        let app = webview.app_handle().clone();
-                        let channel_app = app.clone();
-                        let channel = tauri::ipc::Channel::new(move |body| {
-                            // 原生 chip / 选择器回传：{"tapped"} 弹选择器、{"id"} 切换、
-                            // {"add"} 添加账号。处理含 run_mobile_plugin，投独立线程。
-                            let msg = body.deserialize::<serde_json::Value>()?;
-                            let app = channel_app.clone();
-                            std::thread::spawn(move || handle_switcher_message(app, msg));
-                            Ok(())
-                        });
-                        std::thread::spawn(move || {
-                            // 失败不吞掉：Toast 原因
-                            if let Err(e) =
-                                tauri_plugin_mobile_keepalive::switcher_show(&app, channel)
-                            {
-                                let _ = tauri_plugin_mobile_keepalive::debug_toast(
-                                    &app,
-                                    &format!("chip-err: {}", e),
-                                );
-                            }
-                        });
+                        let generation = CHIP_SYNC_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                        sync_chip_visibility(webview.clone(), generation);
                     }
                 }
                 // 凭据槽位操作只在 zcode 托管 origin 进行：凭据不得写入其他 origin 的 localStorage。
@@ -863,5 +925,22 @@ mod tests {
         let script = vault::clear_slot_script();
         assert!(script.contains("zcodejwttoken"));
         assert!(script.contains("oauth_pending_logins"));
+    }
+
+    #[test]
+    fn chip_only_on_device_list_route() {
+        let visible = |s: &str| super::chip_visible_for(&s.parse::<tauri::Url>().unwrap());
+        // 「选择电脑」页：/remote/v4 无 sid（容忍尾斜杠）
+        assert!(visible("https://zcode.z.ai/remote/v4?app_version=4.2.0"));
+        assert!(visible("https://zcode.z.ai/remote/v4"));
+        assert!(visible("https://zcode.z.ai/remote/v4/"));
+        // 选中电脑后 replaceState 写入 sid → 任务页，隐藏（用户反馈：其它页会遮挡操作）
+        assert!(!visible(
+            "https://zcode.z.ai/remote/v4?app_version=4.2.0&sid=S1&mid=M1&name=Mac"
+        ));
+        // 其它路径与启动页隐藏
+        assert!(!visible("https://zcode.z.ai/remote/v4/callback?code=x"));
+        assert!(!visible("https://zcode.z.ai/"));
+        assert!(!visible("http://tauri.localhost/"));
     }
 }

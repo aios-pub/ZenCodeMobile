@@ -65,6 +65,14 @@
 - **待真机**：升级安装（v0.7.7 → v0.7.8）后账号保留且私有目录无明文 vault.json；`adb shell run-as` 查证（debug 包）。
 - **根因修正（2027-01-02，v0.7.15-alpha）**：`SecureReadArgs`/`SecureWriteArgs` 原为 `data class(val …)` 且无 `@InvokeArg`——纯 Jackson 缺无参构造，debug 与 release 下 `secureRead/secureWrite` **均** reject；`persist()` 按"宁明文不丢凭据"静默回落明文。**v0.7.8–v0.7.14 的 Keystore 加密实际从未生效**，vault.json 一直明文落在 app 私有目录（沙箱内、未进日志/提交，但不符 README 承诺）。修复：`@InvokeArg` + 无参构造 + `var` 字段（规则见 AGENTS.md）。升级影响：已装旧版设备私有目录有明文 vault.json，v0.7.15 首次 `load_store` 走既有迁移路径（无密文 → 读明文 → 加密写 → 删明文）自动收口，无需用户操作。模拟器实证（release 变体，2027-01-02）：root 植入明文 legacy 到 `/data/data/dev.zencode.mobile/vault.json`（Android 上 `app_data_dir()` 走不通，`vault_path` 实际落在这条 fallback 路径）→ 启动后明文已删除、`files/secure/vault.json` 生成（`000c` + 12B IV + 密文，311B）、启动页账号正常解密读回。
 
+## 捕获契约修正：上游主会话改为 `oauth:browser_session` blob（2027-01-02，v0.7.17-alpha）
+
+- **真机现象**：v0.7.16 的「切换账号」选择器显示"还没有保存的账号"，而页面明明已登录（设备列表可见）；每次"添加账号"都要重新授权，两个账号永远无法并存。
+- **根因（对照上游 `packages/web/src/auth/browserOAuthCredentialRepo.ts`）**：上游 3.18+ 登录成功只把整份会话写进**单个 JSON blob `oauth:browser_session`**（`{version:1, provider, userInfo, zcodeJwtToken, revision}`），写独立 `zcodejwttoken` 的 `saveTokenSet` 在 `web/src` 已无任何调用。壳的 `capture_script` 以"存在独立 `zcodejwttoken`"为上报条件 → 永远不上报；`upsert_from_snapshot` 也只从 `zcodejwttoken` 取 token → 即便上报也 `NO_JWT`。**v0.7.8–v0.7.16 保险箱在当前上游页面上从未捕获成功过**（之前模拟器验证只用植入的旧布局 vault 文件，从未走真实登录后的捕获路径；04 验收项"自动捕获"一直未勾，正是漏在这里）。时序不是问题：回调页拿到 token 后 `location.replace(appReturnTo)` 是完整导航，回 `/remote/v4` 时 `on_page_load` 会触发。
+- **修复**：`vault::session_material` 优先解析 blob（token / provider / userInfo.displayName），缺失或损坏时回落旧布局；`capture_script` 的上报条件改为 `zcodejwttoken` 或 `oauth:browser_session` 任一存在；`display_name_from` 识别 blob 内归一化的 `displayName`，并把 sub 截断改为按字符（原按字节切片对多字节 sub 会 panic）。账号 id 派生（`fnv1a(sub|provider)`）不变，新旧布局同一账号归并。另在 chip 点击时补拍一次（等 450ms 再读保险箱），覆盖"已登录但保险箱未捕获"的升级场景。单测 +4（blob 读取 / blob 优先于残留旧键 / 损坏 blob 回落 / 多字节安全）。
+- **模拟器实证（debug + CDP，2027-01-02）**：清空保险箱 → 经 CDP 向真实 `zcode.z.ai` origin 写入符合上游形状的 blob → `location.reload()` → `files/secure/vault.json` 密文生成（577B）、无明文回落 → 点 chip 选择器显示"测试账号甲 · zai · 当前"。真实双账号登录→捕获→切换仍待真机（用户）。
+- **待办**：真机验证"添加账号 B 后 A、B 并存，chip 选择器可切换"；04 验收项 1/2/4 据此勾选。
+
 ## 真机白屏修复：run_mobile_plugin 主线程死锁（2027-01-02，v0.7.9-alpha）
 
 - **现象（v0.7.8-alpha 真机）**：安装后启动白屏。
